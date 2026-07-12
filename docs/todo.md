@@ -17,6 +17,7 @@ This document is a list of smaller todo items and bugs found while using the Mer
 - [ ] The Adobe Launch section of the Props/eVars/Events detail pages should display ALL properties that set/modify that data dimension. Only the currently published production library should be searched.
 - [ ] Update the dashboard page to call out any anomalies in data collection. Investigate whether API 2.0 offers this. Anomalies would be data dimensions suddenly reporting zero, suddenly reporting a new top 10 values, suddenly reporting a much higher volume. (But what timeframe, and some data is very spiky, so how to define "anomaly"??)
 - [ ] Can this project be distributed as an exectutable installable app? exe or mac .app? Would it be electron (blech) or native (eeek)?
+- [x] Rebrand Codex to Meridian **[autopsy 094](./autopsies/094-codex-meridian-rebrand.md)**
 
 ---
 
