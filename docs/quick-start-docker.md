@@ -17,7 +17,7 @@ This guide walks a system administrator through running Meridian using Docker Co
 ## 1. Get the Code
 
 ```bash
-git clone https://github.com/aerobeehq/meridian.git
+git clone https://github.com/waffledoghq/meridian.git
 cd meridian
 ```
 

@@ -27,7 +27,7 @@ irm https://astral.sh/uv/install.ps1 | iex
 ## 1. Clone the Repository
 
 ```bash
-git clone https://github.com/aerobeehq/meridian.git
+git clone https://github.com/waffledoghq/meridian.git
 cd meridian
 ```
 

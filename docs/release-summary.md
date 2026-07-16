@@ -104,7 +104,7 @@ Meridian
 └── Docker-ready (docker-compose.yml included)
 ```
 
-**Live demo:** [https://meridian.aerobee.com.au](https://meridian.aerobee.com.au)
+**Live demo:** [https://meridian.waffledog.com.au](https://meridian.waffledog.com.au)
 
 ---
 

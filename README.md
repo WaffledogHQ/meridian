@@ -45,7 +45,7 @@ For a detailed step-by-step walkthrough, see [docs/quick-start.md](docs/quick-st
 
 ```bash
 # Clone the repository
-git clone https://github.com/aerobeehq/meridian.git
+git clone https://github.com/waffledoghq/meridian.git
 cd meridian
 
 # Install dependencies
@@ -227,7 +227,7 @@ All client routes are prefixed with `/<client>/` where `<client>` is the filenam
 
 ## Live Demo
 
-[https://meridian.aerobee.com.au](https://meridian.aerobee.com.au)
+[https://meridian.waffledog.com.au](https://meridian.waffledog.com.au)
 
 ![Homepage screenshot](assets/screenshots/meridian-live-demo.png)
 
