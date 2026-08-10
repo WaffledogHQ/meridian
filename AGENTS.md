@@ -38,8 +38,8 @@
 ## 5. Coding & Implementation Guidelines
 - **API Requests**:
   - **Always** wrap calls with cache: `cache.get_or_set(rsid, key, fetch_function)`.
-  - Use `AdobeAnalyticsV2Service` by default for 2.0-supported resources.
-  - Use `AdobeAnalyticsService` (`get_api_service_v14`) for 1.4-only resources.
+  - Use `AdobeAnalyticsV2Service` by default for 2.0-supported resources (this now includes marketing channels and eVar config via dimension expansions).
+  - **1.4-only resources** (processing rules, channel rules, listvars) must go through `LegacyArchiveService` / the `get_legacy_data()` route helper — never a bare `get_api_service_v14()` call. Adobe retires API 1.4 in August 2026; the archive keeps those pages alive (see `docs/api-1.4-sunset.md`).
 - **New Features**:
   1. Add Service method in the correct service (`adobe_analytics_v2.py` or `adobe_analytics.py`).
   2. Add Route (`app/routes/main.py`) with Caching.
@@ -92,7 +92,8 @@ After completing a feature implementation, or whenever the user needs to review 
 - `app/routes/main.py`: Core application logic and routes.
 - `app/routes/auth.py`: Authentication routes (login, callback, logout) for per-user OAuth.
 - `app/services/adobe_analytics_v2.py`: API 2.0 wrapper.
-- `app/services/adobe_analytics.py`: API 1.4 wrapper.
+- `app/services/adobe_analytics.py`: API 1.4 wrapper (deprecated — sunset August 2026).
+- `app/services/legacy_archive.py`: Archive snapshots + fallback for 1.4-only data.
 - `app/services/adobe_auth.py`: OAuth2 token management.
 - `app/services/adobe_launch.py`: Adobe Experience Platform Tags (Reactor) API client for Launch integration.
 - `app/services/cache.py`: JSON file-based caching with per-key TTL.

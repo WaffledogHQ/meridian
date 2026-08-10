@@ -964,12 +964,23 @@ def overview():
                 continue
         recent_notes = sorted(candidates, key=lambda x: x['updated_at'], reverse=True)[:5]
 
+    # Freshness of API-1.4-derived data (processing rules, channel rules,
+    # listvars). get_status only reads cache files, preserving this page's
+    # no-API-calls contract.
+    archive = LegacyArchiveService(g.cache, rsid)
+    legacy_status = {}
+    for area, area_config in ARCHIVED_AREAS.items():
+        status = archive.get_status(area)
+        status['label'] = area_config['label']
+        legacy_status[area] = status
+
     response = make_response(render_template(
         'overview.html',
         title='Overview',
         rsid=rsid,
         stats=stats,
         recent_notes=recent_notes,
+        legacy_status=legacy_status,
         cache_info=get_cache_info(),
         active_tab='overview',
     ))

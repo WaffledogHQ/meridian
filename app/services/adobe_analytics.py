@@ -1,6 +1,22 @@
 """
 Adobe Analytics API 1.4 Service
 Uses WSSE authentication and raw HTTP requests
+
+DEPRECATED — Adobe retires API 1.4 in August 2026.
+
+This client stays functional until the sunset, but no new callers should be
+added. Current status per method:
+
+- Superseded by AdobeAnalyticsV2Service (API 2.0): get_report_suites,
+  get_props, get_evars, get_evar, get_success_events, get_marketing_channels.
+- No 2.0 equivalent — feeds LegacyArchiveService archive snapshots:
+  get_processing_rules, get_marketing_channel_rules, get_list_variables.
+  After the sunset those pages serve the archived data (see
+  app/services/legacy_archive.py and docs/api-1.4-sunset.md).
+
+This module is also the only place WSSE authentication is used; once the
+archive strategy no longer needs live 1.4 refreshes, the module and the
+AW_USERNAME/AW_SECRET config keys can be removed entirely.
 """
 import base64
 import json
@@ -343,6 +359,10 @@ class AdobeAnalyticsService:
         """
         Get configuration for a single eVar
 
+        Superseded by the API 2.0 dimensions expansion fields
+        (AdobeAnalyticsV2Service.extract_evar_config); only the ``enabled``
+        flag still comes from here.
+
         Args:
             rsid: Report suite ID
             evar_id: eVar ID (e.g., 'evar1' or 'variables/evar1')
@@ -386,6 +406,9 @@ class AdobeAnalyticsService:
         """
         Get list variables for a report suite
 
+        No API 2.0 equivalent (delimiter and max values are not exposed) —
+        feeds the LegacyArchiveService archive snapshot.
+
         Args:
             rsid: Report suite ID
 
@@ -404,6 +427,9 @@ class AdobeAnalyticsService:
     def get_processing_rules(self, rsid: str) -> list[dict]:
         """
         Get processing rules for a report suite
+
+        No API 2.0 equivalent (not on Adobe's roadmap) — feeds the
+        LegacyArchiveService archive snapshot.
 
         Args:
             rsid: Report suite ID
@@ -450,6 +476,9 @@ class AdobeAnalyticsService:
         """
         Get marketing channels for a report suite
 
+        Superseded by AdobeAnalyticsV2Service.get_marketing_channels
+        (API 2.0 POST /marketingchannels); kept for 1.4-only clients.
+
         Args:
             rsid: Report suite ID
 
@@ -468,6 +497,10 @@ class AdobeAnalyticsService:
     def get_marketing_channel_rules(self, rsid: str) -> list[dict]:
         """
         Get marketing channel rules for a report suite
+
+        No API 2.0 equivalent (the 2.0 marketingchannels endpoint returns
+        channels only, not rules) — feeds the LegacyArchiveService archive
+        snapshot.
 
         Args:
             rsid: Report suite ID

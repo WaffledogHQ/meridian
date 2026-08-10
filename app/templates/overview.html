@@ -220,6 +220,31 @@
                 <div class="text-muted mb-3" style="font-size: 13px;">No cache data yet.</div>
                 {% endif %}
                 <a href="/{{ client_slug }}/cache/clear" class="btn btn-sm btn-outline-secondary">Clear &amp; Refresh Cache</a>
+
+                {% if legacy_status %}
+                <hr>
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="fw-semibold" style="font-size: 13px;">Legacy API 1.4 Data</span>
+                    <a href="/{{ client_slug }}/archive" class="text-decoration-none" style="font-size: 12px;">Manage archive →</a>
+                </div>
+                {% for area, status in legacy_status.items() %}
+                <div class="d-flex align-items-center gap-2 mb-1" style="font-size: 13px;">
+                    {% if status.state == 'fresh' %}
+                    <span class="badge bg-success">Fresh</span>
+                    {% elif status.state == 'stale' %}
+                    <span class="badge bg-warning text-dark">Stale</span>
+                    {% elif status.state == 'archived' %}
+                    <span class="badge bg-info text-dark">Frozen</span>
+                    {% else %}
+                    <span class="badge bg-danger">Unavailable</span>
+                    {% endif %}
+                    <span>{{ status.label }}</span>
+                    {% if status.state == 'archived' and status.as_of %}
+                    <span class="text-muted" style="font-size: 12px;">as of {{ status.as_of[:10] }}</span>
+                    {% endif %}
+                </div>
+                {% endfor %}
+                {% endif %}
             </div>
         </div>
     </div>
