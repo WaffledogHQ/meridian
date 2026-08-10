@@ -3,8 +3,10 @@ Tests for AdobeAnalyticsV2Service (app/services/adobe_analytics_v2.py).
 
 Covers pure logic that doesn't require network access:
 - _extract_tag_names: typical tags, empty/missing tags, entries without names
-- get_dimensions: request params include expansion=tags
+- get_dimensions: request params include the expansion list (tags + eVar config)
 - get_metrics: request params include expansion=tags
+- extract_evar_config: expansion fields preferred, description-text fallback
+- get_marketing_channels: POST body, rsid selection, camelCase transform
 """
 import pytest
 from unittest.mock import MagicMock, patch
@@ -79,15 +81,25 @@ class TestExtractTagNames:
 # ---------------------------------------------------------------------------
 
 class TestGetDimensions:
-    def test_request_includes_expansion_tags(self, service):
-        """get_dimensions must pass expansion=tags to the API."""
+    def test_request_includes_expansion_fields(self, service):
+        """get_dimensions must request tags plus the eVar config expansions."""
         fake_dims = [{"id": "variables/prop1", "name": "Page"}]
         with patch.object(service, "_make_request", return_value=fake_dims) as mock_req:
             service.get_dimensions("myrsid")
 
         mock_req.assert_called_once()
         params = _get_passed_params(mock_req.call_args)
-        assert params.get("expansion") == "tags"
+        expansion = params.get("expansion", "")
+        for field in (
+            "tags",
+            "allocationType",
+            "expirationType",
+            "expirationCustomDays",
+            "bindingEvents",
+            "merchandisingSyntax",
+            "dataType",
+        ):
+            assert field in expansion.split(",")
 
     def test_request_includes_rsid(self, service):
         """get_dimensions must pass the rsid query parameter."""
@@ -190,3 +202,162 @@ class TestTagsInTransforms:
         metric = {"id": "metrics/event1", "name": "Purchase"}
         event = service._transform_metric_to_event(metric)
         assert event["tags"] == ""
+
+
+# ---------------------------------------------------------------------------
+# extract_evar_config — expansion fields preferred, description fallback
+# ---------------------------------------------------------------------------
+
+class TestExtractEvarConfig:
+    def test_expansion_fields_are_used(self):
+        """Real expansion fields map straight through to snake_case keys."""
+        dim = {
+            "id": "variables/evar20",
+            "allocationType": "merchandising_last",
+            "expirationType": "purchase",
+            "expirationCustomDays": 1,
+            "merchandisingSyntax": "product",
+        }
+        config = AdobeAnalyticsV2Service.extract_evar_config(dim)
+        assert config["allocation_type"] == "merchandising_last"
+        assert config["expiration_type"] == "purchase"
+        assert config["expiration_custom_days"] == 1
+        assert config["merchandising_syntax"] == "product"
+
+    def test_binding_events_included_when_present(self):
+        dim = {
+            "allocationType": "merchandising_last",
+            "expirationType": "purchase",
+            "bindingEvents": ["metrics/event5"],
+        }
+        config = AdobeAnalyticsV2Service.extract_evar_config(dim)
+        assert config["binding_events"] == ["metrics/event5"]
+
+    def test_binding_events_omitted_when_null(self):
+        dim = {
+            "allocationType": "most_recent_last",
+            "expirationType": "visit",
+            "bindingEvents": None,
+        }
+        config = AdobeAnalyticsV2Service.extract_evar_config(dim)
+        assert "binding_events" not in config
+
+    def test_expansion_fields_win_over_description(self):
+        """When both sources exist, the expansion fields take priority."""
+        dim = {
+            "allocationType": "linear",
+            "expirationType": "day",
+            "expirationCustomDays": 30,
+            "description": "My eVar. Expiration: Visit. Allocation: Most Recent (Last)",
+        }
+        config = AdobeAnalyticsV2Service.extract_evar_config(dim)
+        assert config["allocation_type"] == "linear"
+        assert config["expiration_type"] == "day"
+        assert config["expiration_custom_days"] == 30
+
+    def test_falls_back_to_description_parsing(self):
+        """Old cached payloads without expansion fields use the description."""
+        dim = {"description": "My eVar. Expiration: Purchase. Allocation: Linear"}
+        config = AdobeAnalyticsV2Service.extract_evar_config(dim)
+        assert config["expiration_type"] == "purchase_event"
+        assert config["allocation_type"] == "Linear"
+
+    def test_empty_dimension_returns_empty_config(self):
+        config = AdobeAnalyticsV2Service.extract_evar_config({})
+        assert config == {}
+
+    def test_evar_transform_uses_expansion_fields(self, service):
+        """_transform_dimension_to_evar surfaces the expansion values."""
+        dim = {
+            "id": "variables/evar123",
+            "name": "Campaign",
+            "allocationType": "most_recent_last",
+            "expirationType": "day",
+            "expirationCustomDays": 30,
+        }
+        evar = service._transform_dimension_to_evar(dim)
+        assert evar["allocation_type"] == "most_recent_last"
+        assert evar["expiration_type"] == "day"
+        assert evar["expiration_custom_days"] == 30
+
+    def test_evar_transform_defaults_to_empty_strings(self, service):
+        """No expansion fields and no description metadata yields '' values."""
+        dim = {"id": "variables/evar1", "name": "Plain"}
+        evar = service._transform_dimension_to_evar(dim)
+        assert evar["allocation_type"] == ""
+        assert evar["expiration_type"] == ""
+        assert evar["expiration_custom_days"] == ""
+
+
+# ---------------------------------------------------------------------------
+# get_marketing_channels — POST body, rsid selection, transform
+# ---------------------------------------------------------------------------
+
+class TestGetMarketingChannels:
+    FAKE_RESPONSE = [
+        {
+            "rsid": "myrsid",
+            "marketingChannels": [
+                {
+                    "channelId": 5,
+                    "name": "Direct",
+                    "enabled": True,
+                    "type": "online",
+                    "color": "813AA7",
+                    "channelBreakdown": 0,
+                    "overrideLastTouchChannel": True,
+                },
+            ],
+        },
+        {
+            "rsid": "otherrsid",
+            "marketingChannels": [
+                {"channelId": 1, "name": "Wrong Suite", "enabled": True},
+            ],
+        },
+    ]
+
+    def test_posts_rsid_list_body(self, service):
+        with patch.object(service, "_make_request", return_value=[]) as mock_req:
+            service.get_marketing_channels("myrsid")
+
+        mock_req.assert_called_once()
+        args, kwargs = mock_req.call_args
+        assert args[0] == "marketingchannels"
+        assert kwargs.get("method") == "POST"
+        assert kwargs.get("json_data") == {"rsidList": ["myrsid"]}
+
+    def test_selects_matching_rsid_entry(self, service):
+        with patch.object(service, "_make_request", return_value=self.FAKE_RESPONSE):
+            channels = service.get_marketing_channels("myrsid")
+
+        assert len(channels) == 1
+        assert channels[0]["name"] == "Direct"
+
+    def test_transforms_to_snake_case(self, service):
+        with patch.object(service, "_make_request", return_value=self.FAKE_RESPONSE):
+            channels = service.get_marketing_channels("myrsid")
+
+        channel = channels[0]
+        assert channel["channel_id"] == 5
+        assert channel["enabled"] is True
+        assert channel["override_last_touch_channel"] is True
+        assert channel["channel_breakdown"] == 0
+        assert channel["type"] == "online"
+        assert channel["color"] == "813AA7"
+
+    def test_returns_empty_list_when_rsid_missing(self, service):
+        with patch.object(service, "_make_request", return_value=self.FAKE_RESPONSE):
+            channels = service.get_marketing_channels("unknownrsid")
+        assert channels == []
+
+    def test_returns_empty_list_when_api_returns_dict(self, service):
+        with patch.object(service, "_make_request", return_value={"error": "oops"}):
+            channels = service.get_marketing_channels("myrsid")
+        assert channels == []
+
+    def test_handles_null_channel_list(self, service):
+        response = [{"rsid": "myrsid", "marketingChannels": None}]
+        with patch.object(service, "_make_request", return_value=response):
+            channels = service.get_marketing_channels("myrsid")
+        assert channels == []

@@ -295,10 +295,20 @@ class AdobeAnalyticsV2Service:
         Returns:
             List of dimension objects, each with a ``tags`` array when the API
             returns tag data (requires the ``expansion=tags`` request parameter).
+            The extra expansion values add eVar configuration fields
+            (``allocationType``, ``expirationType``, ``expirationCustomDays``,
+            ``bindingEvents``, ``merchandisingSyntax``, ``dataType``) that Adobe
+            added to API 2.0 ahead of the API 1.4 sunset (August 2026).
         """
         result = self._make_request(
             "dimensions",
-            params={"rsid": rsid, "expansion": "tags"}
+            params={
+                "rsid": rsid,
+                "expansion": (
+                    "tags,allocationType,expirationType,expirationCustomDays,"
+                    "bindingEvents,merchandisingSyntax,dataType"
+                ),
+            }
         )
 
         # API returns array directly
@@ -404,6 +414,46 @@ class AdobeAnalyticsV2Service:
         logger.debug("Found %s success events for %s", len(events), rsid)
         return events
 
+    def get_marketing_channels(self, rsid: str) -> list[dict]:
+        """
+        Get marketing channel configuration for a report suite
+
+        Uses the API 2.0 ``POST /marketingchannels`` endpoint, which takes a
+        list of report suite IDs in the request body and returns the channel
+        configuration for each.  (POST is used so multiple suites can be
+        requested at once — it does not create or modify anything.)
+
+        The output is transformed to the same snake_case shape as the API 1.4
+        ``get_marketing_channels`` method so routes and templates work with
+        either service.
+
+        Args:
+            rsid: Report suite ID
+
+        Returns:
+            List of marketing channel configurations
+        """
+        result = self._make_request(
+            "marketingchannels",
+            method="POST",
+            json_data={"rsidList": [rsid]},
+        )
+
+        # Response is a list with one entry per requested report suite:
+        # [{"rsid": "...", "marketingChannels": [...]}]
+        channels = []
+        if isinstance(result, list):
+            for suite in result:
+                if suite.get("rsid") == rsid:
+                    channels = suite.get("marketingChannels") or []
+                    break
+
+        transformed = []
+        for channel in channels:
+            transformed.append(self._transform_marketing_channel(channel))
+        logger.debug("Found %s marketing channels for %s", len(transformed), rsid)
+        return transformed
+
     # -------------------------------------------------------------------------
     # Transform methods to convert 2.0 API responses to 1.4 format
     # -------------------------------------------------------------------------
@@ -502,6 +552,55 @@ class AdobeAnalyticsV2Service:
 
         return result
 
+    @staticmethod
+    def extract_evar_config(dim: dict) -> dict:
+        """Extract eVar configuration fields from a raw 2.0 dimension.
+
+        Prefers the real configuration fields that the
+        ``expansion=allocationType,expirationType,...`` request parameter adds
+        to each dimension.  Live comparison shows these values are identical to
+        what API 1.4 ``ReportSuite.GetEvars`` returns (e.g. allocation
+        ``merchandising_last``, expiration ``day`` with ``expirationCustomDays``
+        30), so the mapping is a plain camelCase → snake_case rename.
+
+        Falls back to :meth:`parse_description_metadata` (structured text in
+        the description field) for older cached payloads fetched before the
+        expansion parameter was added.
+
+        Args:
+            dim: A raw dimension dict from the API (or cache).
+
+        Returns:
+            Dict with any of ``allocation_type``, ``expiration_type``,
+            ``expiration_custom_days``, ``merchandising_syntax`` and
+            ``binding_events`` that could be determined.  Keys with no
+            available value are omitted.
+        """
+        config = {}
+
+        if dim.get("allocationType"):
+            config["allocation_type"] = dim.get("allocationType")
+        if dim.get("expirationType"):
+            config["expiration_type"] = dim.get("expirationType")
+            config["expiration_custom_days"] = dim.get("expirationCustomDays")
+        if dim.get("merchandisingSyntax"):
+            config["merchandising_syntax"] = dim.get("merchandisingSyntax")
+        if dim.get("bindingEvents"):
+            config["binding_events"] = dim.get("bindingEvents")
+
+        # Fallback for cached payloads that predate the expansion fields.
+        if "allocation_type" not in config or "expiration_type" not in config:
+            parsed = AdobeAnalyticsV2Service.parse_description_metadata(
+                dim.get("description", "")
+            )
+            if "expiration_type" not in config and parsed["expiration_type"]:
+                config["expiration_type"] = parsed["expiration_type"]
+                config["expiration_custom_days"] = parsed["expiration_custom_days"]
+            if "allocation_type" not in config and parsed["allocation_type"]:
+                config["allocation_type"] = parsed["allocation_type"]
+
+        return config
+
     def _transform_dimension_to_evar(self, dim: dict) -> dict:
         """Transform a 2.0 dimension to 1.4 eVar format"""
         dim_id = dim.get("id", "")
@@ -512,21 +611,33 @@ class AdobeAnalyticsV2Service:
         reportable = dim.get("reportable", [])
         status = ", ".join(reportable) if reportable else ""
 
-        # Parse expiration & allocation from the description field — API 2.0
-        # embeds these as structured text rather than separate fields.
-        description = dim.get("description", "")
-        parsed = self.parse_description_metadata(description)
+        # Configuration comes from the expansion fields when present, with a
+        # description-text fallback for older cached payloads.
+        config = self.extract_evar_config(dim)
 
         return {
             "id": evar_id,
             "name": dim.get("name", ""),
             "status": status,
             "type": dim.get("type", "text string"),
-            "expiration_type": parsed['expiration_type'],
-            "expiration_custom_days": parsed['expiration_custom_days'],
-            "allocation_type": parsed['allocation_type'],
+            "expiration_type": config.get("expiration_type", ""),
+            "expiration_custom_days": config.get("expiration_custom_days", ""),
+            "allocation_type": config.get("allocation_type", ""),
             "tags": self._extract_tag_names(dim),
-            "description": description
+            "description": dim.get("description", "")
+        }
+
+    @staticmethod
+    def _transform_marketing_channel(channel: dict) -> dict:
+        """Transform a 2.0 marketing channel to the 1.4 snake_case format"""
+        return {
+            "channel_id": channel.get("channelId"),
+            "name": channel.get("name", ""),
+            "enabled": channel.get("enabled", False),
+            "type": channel.get("type", ""),
+            "color": channel.get("color", ""),
+            "channel_breakdown": channel.get("channelBreakdown"),
+            "override_last_touch_channel": channel.get("overrideLastTouchChannel", False),
         }
 
     def _transform_metric_to_event(self, metric: dict) -> dict:
