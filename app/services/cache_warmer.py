@@ -13,6 +13,7 @@ import threading
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from app.services.cache import CacheService, CONFIG_TTL_HOURS
+from app.services.legacy_archive import ARCHIVED_AREAS, LegacyArchiveService
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,13 @@ def warm_cache_key(client_slug: str, rsid: str, cache: CacheService, api_v2, api
     If the key is already fresh in cache, ``get_or_set`` returns the cached
     value immediately without making an API call.
 
+    Keys backed exclusively by API 1.4 (the ``ARCHIVED_AREAS``) are warmed
+    through ``LegacyArchiveService`` instead, so every successful warm also
+    refreshes the long-lived archive snapshot that keeps those pages alive
+    after Adobe retires API 1.4 in August 2026. When the API is unreachable
+    the warm logs the fallback state instead of an exception, and the
+    archive is left intact.
+
     Args:
         client_slug: Client identifier used only for log messages.
         rsid:        Report suite ID used as the cache namespace.
@@ -77,8 +85,16 @@ def warm_cache_key(client_slug: str, rsid: str, cache: CacheService, api_v2, api
         return
 
     try:
-        cache.get_or_set(rsid, cache_key, fetch_func, ttl_hours=CONFIG_TTL_HOURS)
-        logger.info("[%s] Warmed cache key '%s'", client_slug, cache_key)
+        if cache_key in ARCHIVED_AREAS:
+            # Warm through the archive service so the snapshot stays current
+            # while API 1.4 still works (and survives once it doesn't).
+            archive = LegacyArchiveService(cache, rsid)
+            _data, status = archive.get_with_archive(cache_key, fetch_func)
+            logger.info("[%s] Warmed cache key '%s' (state=%s)",
+                        client_slug, cache_key, status['state'])
+        else:
+            cache.get_or_set(rsid, cache_key, fetch_func, ttl_hours=CONFIG_TTL_HOURS)
+            logger.info("[%s] Warmed cache key '%s'", client_slug, cache_key)
     except Exception:
         logger.exception("[%s] Failed to warm cache key '%s'", client_slug, cache_key)
 

@@ -44,7 +44,7 @@ from markupsafe import Markup, escape
 from app.services.adobe_analytics import AdobeAnalyticsService
 from app.services.adobe_analytics_v2 import AdobeAnalyticsV2Service
 from app.services.cache import CONFIG_TTL_HOURS
-from app.services.legacy_archive import LegacyArchiveService
+from app.services.legacy_archive import ARCHIVED_AREAS, LegacyArchiveService
 from app.services import notes as notes_service
 
 
@@ -2000,6 +2000,69 @@ def cache_refresh(cache_key):
         warm_cache_key(g.client_slug, rsid, ctx['cache'], ctx['api_v2'], ctx['api_v14'], cache_key)
 
     return redirect(request.referrer or url_for('main.cache_view', client=g.client_slug))
+
+
+# =============================================================================
+# API 1.4 Archive Routes
+# =============================================================================
+
+def _render_archive_page(message=None, message_ok=True):
+    """Build the archive admin page context and render it.
+
+    Shared by the GET view and the import POST so the latter can re-render
+    the page with a success or error message (same pattern as cache_clear).
+    """
+    archive = LegacyArchiveService(g.cache, get_rsid())
+
+    areas = []
+    for area, config in ARCHIVED_AREAS.items():
+        snapshot = archive.get_snapshot(area)
+        areas.append({
+            'area': area,
+            'label': config['label'],
+            'required_keys': config['required_keys'],
+            'status': archive.get_status(area),
+            'row_count': len(snapshot['data']) if snapshot else None,
+        })
+
+    return render_template(
+        'archive.html',
+        title='API 1.4 Archive',
+        areas=areas,
+        rsid=get_rsid(),
+        cache_info=get_cache_info(),
+        active_tab='cache',
+        message=message,
+        message_ok=message_ok,
+    )
+
+
+@main_bp.route('/<client>/archive')
+def archive_view():
+    """Display archive status for API-1.4-derived data and the import form.
+
+    Adobe retires API 1.4 in August 2026. This page shows, per feature area,
+    whether the data is fresh, stale, served from the archive snapshot, or
+    unavailable — and lets an admin import a snapshot manually.
+    """
+    return _render_archive_page()
+
+
+@main_bp.route('/<client>/archive/import', methods=['POST'])
+def archive_import():
+    """Import a manually supplied archive snapshot.
+
+    POST-only for the same CSRF reasons as cache_refresh. Validation lives
+    in LegacyArchiveService.import_snapshot; this route only passes the form
+    fields through and re-renders the page with the outcome message.
+    """
+    area = request.form.get('area', '')
+    payload = request.form.get('payload', '')
+
+    archive = LegacyArchiveService(g.cache, get_rsid())
+    ok, message = archive.import_snapshot(area, payload)
+
+    return _render_archive_page(message=message, message_ok=ok)
 
 
 # =============================================================================
