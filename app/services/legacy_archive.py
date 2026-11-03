@@ -1,0 +1,272 @@
+"""
+Legacy archive service for API-1.4-derived configuration data.
+
+Adobe retires Analytics API 1.4 in August 2026. Three feature areas have no
+API 2.0 replacement: Processing Rules, Marketing Channel Rules, and ListVars.
+
+This service keeps those pages alive past the sunset:
+
+- While API 1.4 still works, every successful fetch also saves a long-lived
+  "archive snapshot" of the data (under a distinct ``archive_<area>`` cache
+  key that effectively never expires).
+- After the sunset (or any API outage), pages fall back progressively:
+  fresh cache -> stale cache -> archive snapshot -> empty with a clear notice.
+- Admins can import a snapshot manually (paste JSON) if automatic capture
+  never happened or the data needs updating after the sunset.
+
+All decision logic lives here in the service layer; routes only pass a
+``fetch_live`` callable and render whatever comes back.
+"""
+import json
+import logging
+from datetime import datetime
+
+import requests
+
+from app.services.cache import CacheService, CONFIG_TTL_HOURS
+
+logger = logging.getLogger(__name__)
+
+# Effectively "never expires" — 20 years, expressed in hours.
+ARCHIVE_TTL_HOURS = 24 * 365 * 20
+
+# The feature areas that depend on API 1.4 with no 2.0 replacement.
+# ``required_keys`` are the fields every imported row must contain — a
+# lightweight sanity check that pasted JSON is the right shape for the area.
+ARCHIVED_AREAS = {
+    'processing_rules': {
+        'label': 'Processing Rules',
+        'required_keys': ['title', 'rules', 'actions'],
+    },
+    'channel_rules': {
+        'label': 'Marketing Channel Rules',
+        'required_keys': ['channel_id'],
+    },
+    'listvars': {
+        'label': 'ListVars',
+        'required_keys': ['name'],
+    },
+}
+
+
+class LegacyArchiveService:
+    """Snapshot-and-fallback wrapper around the cache for API 1.4 data.
+
+    One instance serves one report suite (the cache namespace)::
+
+        archive = LegacyArchiveService(cache, rsid)
+        data, status = archive.get_with_archive('processing_rules', fetch)
+
+    ``status`` describes where the data came from so templates can show the
+    right freshness banner:
+
+    - ``fresh``       — live cache or a successful API call just now
+    - ``stale``       — the API failed; serving expired cache
+    - ``archived``    — no cache at all; serving the long-lived snapshot
+    - ``unavailable`` — nothing anywhere; caller gets an empty list
+    """
+
+    def __init__(self, cache: CacheService, rsid: str):
+        self.cache = cache
+        self.rsid = rsid
+
+    # -- snapshots ----------------------------------------------------------
+
+    @staticmethod
+    def _archive_key(area: str) -> str:
+        return f"archive_{area}"
+
+    def save_snapshot(self, area: str, data: list, source: str = 'api',
+                      captured_at: str = None) -> None:
+        """Save an archive snapshot of ``data`` for a feature area.
+
+        Args:
+            area:        One of the keys in ``ARCHIVED_AREAS``.
+            data:        The formatted row list (same shape as the live cache key).
+            source:      'api' for automatic capture, 'manual' for imports.
+            captured_at: ISO timestamp of when the data was *fetched* (not when
+                         it was copied). Defaults to now.
+        """
+        envelope = {
+            'data': data,
+            'captured_at': captured_at or datetime.now().isoformat(),
+            'source': source,
+        }
+        self.cache.set(self.rsid, self._archive_key(area), envelope,
+                       ttl_hours=ARCHIVE_TTL_HOURS)
+        logger.info("Archived %s rows for '%s' (%s, source=%s)",
+                    len(data), area, self.rsid, source)
+
+    def get_snapshot(self, area: str) -> dict | None:
+        """Return the archive envelope ({'data', 'captured_at', 'source'}) or None."""
+        snapshot, _age = self.cache.get_stale(self.rsid, self._archive_key(area))
+        if isinstance(snapshot, dict) and 'data' in snapshot:
+            return snapshot
+        return None
+
+    def _live_key_created(self, area: str) -> str | None:
+        """ISO timestamp of when the live cache key was last written, if known."""
+        info = self.cache.get_info(self.rsid)
+        key_info = info.get('cache_keys', {}).get(area)
+        if key_info:
+            return key_info.get('created')
+        return None
+
+    def _refresh_snapshot_from_live(self, area: str, data: list) -> None:
+        """Copy fresh live-cache data into the archive, skipping no-op writes.
+
+        The archive's ``captured_at`` is taken from the live key's own created
+        timestamp, so provenance reflects when the data was fetched. If the
+        archive already holds a snapshot from that same fetch, nothing is
+        written (avoids rewriting the cache file on every page view).
+        """
+        live_created = self._live_key_created(area)
+        existing = self.get_snapshot(area)
+        if existing and live_created and existing.get('captured_at') == live_created:
+            return
+        self.save_snapshot(area, data, source='api', captured_at=live_created)
+
+    # -- the main entry point ------------------------------------------------
+
+    def get_with_archive(self, area: str, fetch_live) -> tuple[list, dict]:
+        """Get data for a feature area, falling back through cache and archive.
+
+        Args:
+            area:       One of the keys in ``ARCHIVED_AREAS``.
+            fetch_live: Callable that fetches fresh data from API 1.4.
+
+        Returns:
+            (data, status) where status has keys ``state``
+            ('fresh' | 'stale' | 'archived' | 'unavailable'), ``as_of``
+            (ISO timestamp or None) and ``source`` ('api' | 'manual' | None).
+        """
+        # 1. Unexpired live cache — also keep the archive up to date.
+        live = self.cache.get(self.rsid, area)
+        if live is not None:
+            self._refresh_snapshot_from_live(area, live)
+            return live, {
+                'state': 'fresh',
+                'as_of': self._live_key_created(area),
+                'source': 'api',
+            }
+
+        # 2. Cache miss — try the live API. An empty list is a valid result
+        #    (a report suite can legitimately have zero listvars).
+        try:
+            data = fetch_live()
+        except requests.exceptions.RequestException as exc:
+            logger.warning("Live fetch for '%s' (%s) failed: %s", area, self.rsid, exc)
+            return self._fallback(area)
+
+        self.cache.set(self.rsid, area, data, ttl_hours=CONFIG_TTL_HOURS)
+        self.save_snapshot(area, data, source='api')
+        return data, {
+            'state': 'fresh',
+            'as_of': self._live_key_created(area),
+            'source': 'api',
+        }
+
+    def _fallback(self, area: str) -> tuple[list, dict]:
+        """Serve stale cache, then the archive, then an empty list."""
+        # 3. Expired-but-present cache.
+        stale_value, age = self.cache.get_stale(self.rsid, area)
+        if stale_value is not None:
+            return stale_value, {
+                'state': 'stale',
+                'as_of': self._live_key_created(area),
+                'source': 'api',
+                'age': age,
+            }
+
+        # 4. Long-lived archive snapshot.
+        snapshot = self.get_snapshot(area)
+        if snapshot is not None:
+            return snapshot['data'], {
+                'state': 'archived',
+                'as_of': snapshot.get('captured_at'),
+                'source': snapshot.get('source'),
+            }
+
+        # 5. Nothing anywhere. Return empty rather than raise: after the API
+        #    sunset an error page is a dead end, while an empty listing with a
+        #    clear notice points the admin at the manual import.
+        return [], {'state': 'unavailable', 'as_of': None, 'source': None}
+
+    # -- manual import & status ----------------------------------------------
+
+    def import_snapshot(self, area: str, raw_json: str) -> tuple[bool, str]:
+        """Validate and store a manually supplied snapshot.
+
+        Accepts the formatted row shape — the same list of dicts stored under
+        the live cache key (copyable from ``cache/<client>/<rsid>.json`` or a
+        colleague's export), not the raw API 1.4 response envelope.
+
+        Returns:
+            (ok, message) — message is human-readable either way.
+        """
+        if area not in ARCHIVED_AREAS:
+            return False, f"Unknown area '{area}'."
+
+        try:
+            rows = json.loads(raw_json)
+        except json.JSONDecodeError as exc:
+            return False, f"Invalid JSON: {exc}"
+
+        if not isinstance(rows, list):
+            return False, "Expected a JSON list of row objects (e.g. [{...}, {...}])."
+        if len(rows) == 0:
+            return False, "The list is empty — nothing to import."
+
+        required = ARCHIVED_AREAS[area]['required_keys']
+        for index, row in enumerate(rows):
+            if not isinstance(row, dict):
+                return False, f"Row {index + 1} is not an object."
+            missing = [key for key in required if key not in row]
+            if missing:
+                return False, (
+                    f"Row {index + 1} is missing required field(s): "
+                    f"{', '.join(missing)}. Expected the same shape as the "
+                    f"'{area}' entry in a cache file."
+                )
+
+        self.save_snapshot(area, rows, source='manual')
+        label = ARCHIVED_AREAS[area]['label']
+        return True, f"Imported {len(rows)} rows into the {label} archive."
+
+    def get_status(self, area: str) -> dict:
+        """Report data freshness for a feature area without any API calls.
+
+        Safe to call from the overview page: only reads cache files.
+
+        Returns:
+            Dict with ``state`` ('fresh' | 'stale' | 'archived' | 'unavailable'),
+            ``as_of`` and ``source`` — same vocabulary as ``get_with_archive``.
+        """
+        info = self.cache.get_info(self.rsid)
+        key_info = info.get('cache_keys', {}).get(area)
+
+        if key_info and not key_info.get('expired'):
+            return {
+                'state': 'fresh',
+                'as_of': key_info.get('created'),
+                'source': 'api',
+            }
+
+        if key_info:
+            # Live key exists but has expired — pages would still serve it
+            # via the stale fallback if the API is down.
+            return {
+                'state': 'stale',
+                'as_of': key_info.get('created'),
+                'source': 'api',
+            }
+
+        snapshot = self.get_snapshot(area)
+        if snapshot is not None:
+            return {
+                'state': 'archived',
+                'as_of': snapshot.get('captured_at'),
+                'source': snapshot.get('source'),
+            }
+
+        return {'state': 'unavailable', 'as_of': None, 'source': None}

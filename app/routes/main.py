@@ -44,6 +44,7 @@ from markupsafe import Markup, escape
 from app.services.adobe_analytics import AdobeAnalyticsService
 from app.services.adobe_analytics_v2 import AdobeAnalyticsV2Service
 from app.services.cache import CONFIG_TTL_HOURS
+from app.services.legacy_archive import ARCHIVED_AREAS, LegacyArchiveService
 from app.services import notes as notes_service
 
 
@@ -238,6 +239,36 @@ def get_cached_data(key: str, fetch_func, ttl_hours: float = None, fallback_stal
             g.stale_cache_notices.append(notice)
             return stale_value
         raise
+
+
+def get_legacy_data(area: str, fetch_func) -> tuple[list, dict]:
+    """Get API-1.4-derived data with archive fallback.
+
+    Thin wrapper around ``LegacyArchiveService.get_with_archive`` — all the
+    fallback logic lives in the service. This helper only builds the
+    per-request service instance and surfaces stale notices the same way
+    ``get_cached_data`` does.
+
+    Args:
+        area:       One of the LegacyArchiveService areas
+                    ('processing_rules', 'channel_rules', 'listvars').
+        fetch_func: Callable that fetches fresh data from API 1.4.
+
+    Returns:
+        (data, status) — status carries state/as_of/source for the
+        freshness banner on listing pages.
+    """
+    archive = LegacyArchiveService(g.cache, get_rsid())
+    data, status = archive.get_with_archive(area, fetch_func)
+
+    if status['state'] == 'stale':
+        age = status.get('age')
+        notice = format_stale_age(age) if age is not None else "Data may be out of date"
+        if not hasattr(g, 'stale_cache_notices'):
+            g.stale_cache_notices = []
+        g.stale_cache_notices.append(notice)
+
+    return data, status
 
 
 def get_cache_info() -> dict:
@@ -933,12 +964,23 @@ def overview():
                 continue
         recent_notes = sorted(candidates, key=lambda x: x['updated_at'], reverse=True)[:5]
 
+    # Freshness of API-1.4-derived data (processing rules, channel rules,
+    # listvars). get_status only reads cache files, preserving this page's
+    # no-API-calls contract.
+    archive = LegacyArchiveService(g.cache, rsid)
+    legacy_status = {}
+    for area, area_config in ARCHIVED_AREAS.items():
+        status = archive.get_status(area)
+        status['label'] = area_config['label']
+        legacy_status[area] = status
+
     response = make_response(render_template(
         'overview.html',
         title='Overview',
         rsid=rsid,
         stats=stats,
         recent_notes=recent_notes,
+        legacy_status=legacy_status,
         cache_info=get_cache_info(),
         active_tab='overview',
     ))
@@ -1469,24 +1511,27 @@ def event_detail(event_id: str):
 
 @main_bp.route('/<client>/listvars')
 def listvars():
-    """Display list variables (uses API 1.4 for full config data)"""
-    # List variable config is better exposed in API 1.4
+    """Display list variables (API 1.4 config — served from archive after the sunset)"""
+    # ListVar config fields (delimiter, max values) are NOT available in
+    # API 2.0. After Adobe retires 1.4 (August 2026) this page serves the
+    # long-lived archive snapshot.
     api = get_api_service_v14()
     rsid = get_rsid()
 
-    raw_data = get_cached_data('listvars', lambda: api.get_list_variables(rsid), ttl_hours=CONFIG_TTL_HOURS, fallback_stale=True)
+    raw_data, archive_status = get_legacy_data('listvars', lambda: api.get_list_variables(rsid))
     data = transform_data(raw_data, LISTVARS_COLUMNS)
 
-    return render_listing('ListVars', data, list(LISTVARS_COLUMNS.values()), 'listvars', cache_key='listvars')
+    return render_listing('ListVars', data, list(LISTVARS_COLUMNS.values()), 'listvars',
+                          cache_key='listvars', archive_status=archive_status)
 
 
 @main_bp.route('/<client>/listvars/export')
 def listvars_export():
-    """Export list variables as CSV (uses API 1.4)"""
+    """Export list variables as CSV (API 1.4 only — archive fallback)"""
     api = get_api_service_v14()
     rsid = get_rsid()
 
-    raw_data = get_cached_data('listvars', lambda: api.get_list_variables(rsid), ttl_hours=CONFIG_TTL_HOURS, fallback_stale=True)
+    raw_data, _archive_status = get_legacy_data('listvars', lambda: api.get_list_variables(rsid))
     data = transform_data(raw_data, LISTVARS_COLUMNS)
 
     return generate_csv(data, f'{rsid}_listvars.csv')
@@ -1506,21 +1551,6 @@ def listvar_detail(listvar_name: str):
     listvar_num = listvar_match.group(1) if listvar_match else '1'
     dimension_id = f"variables/listvar{listvar_num}"
 
-    # Get listvar config from cached API 1.4 data
-    cached_listvars = g.cache.get(rsid, 'listvars')
-
-    def fetch_listvar():
-        if cached_listvars:
-            for lv in cached_listvars:
-                if lv.get("name") == listvar_name:
-                    return lv
-        # Fetch fresh if not cached
-        listvars = api_v14.get_list_variables(rsid)
-        for lv in listvars:
-            if lv.get("name") == listvar_name:
-                return lv
-        return {}
-
     def fetch_top_items():
         return api_v2.get_top_items(rsid, dimension_id, metric="occurrences", limit=10, days=30)
 
@@ -1532,9 +1562,21 @@ def listvar_detail(listvar_name: str):
     top_items = g.cache.get(rsid, f'listvar_top_{listvar_num}')
     trend_data = g.cache.get(rsid, f'listvar_trend_{listvar_num}')
 
-    tasks = {}
+    # Resolve the listvar config through the archive-aware helper so this
+    # detail page also survives the API 1.4 sunset. Done outside the thread
+    # pool below because it needs the Flask request context (g).
     if listvar is None:
-        tasks['listvar'] = fetch_listvar
+        all_listvars, _archive_status = get_legacy_data(
+            'listvars', lambda: api_v14.get_list_variables(rsid)
+        )
+        for lv in all_listvars:
+            if lv.get("name") == listvar_name:
+                listvar = lv
+                break
+        if listvar is not None:
+            g.cache.set(rsid, f'listvar_detail_{listvar_num}', listvar)
+
+    tasks = {}
     if top_items is None:
         tasks['top_items'] = fetch_top_items
     if trend_data is None:
@@ -1542,18 +1584,15 @@ def listvar_detail(listvar_name: str):
 
     # Execute needed fetches in parallel
     if tasks:
-        with ThreadPoolExecutor(max_workers=3) as executor:
+        with ThreadPoolExecutor(max_workers=2) as executor:
             futures = {executor.submit(func): key for key, func in tasks.items()}
             for future in as_completed(futures):
                 key = futures[future]
                 try:
                     value = future.result()
                 except Exception:
-                    value = {} if key == 'listvar' else []
-                if key == 'listvar':
-                    g.cache.set(rsid, f'listvar_detail_{listvar_num}', value)
-                    listvar = value
-                elif key == 'top_items':
+                    value = []
+                if key == 'top_items':
                     g.cache.set(rsid, f'listvar_top_{listvar_num}', value)
                     top_items = value
                 elif key == 'trend_data':
@@ -1579,12 +1618,13 @@ def listvar_detail(listvar_name: str):
 
 @main_bp.route('/<client>/processing-rules')
 def processing_rules():
-    """Display processing rules (always uses API 1.4 - not available in 2.0)"""
-    # Processing rules are NOT available in API 2.0, so we always use 1.4
+    """Display processing rules (API 1.4 only — served from archive after the sunset)"""
+    # Processing rules are NOT available in API 2.0. After Adobe retires 1.4
+    # (August 2026) this page serves the long-lived archive snapshot.
     api = get_api_service_v14()
     rsid = get_rsid()
 
-    raw_data = get_cached_data('processing_rules', lambda: api.get_processing_rules(rsid), ttl_hours=CONFIG_TTL_HOURS, fallback_stale=True)
+    raw_data, archive_status = get_legacy_data('processing_rules', lambda: api.get_processing_rules(rsid))
     data = transform_data(raw_data, PROCRULES_COLUMNS)
     for row in data:
         row['Conditions'] = format_rule_html(row.get('Conditions', ''))
@@ -1595,18 +1635,18 @@ def processing_rules():
         preformatted_columns=['Conditions', 'Actions'],
         #                Rule, Section, Conditions, Match Type, Actions, Comments
         dt_column_widths=['3%', '20%', '25%',       '5%',       '27%',   '20%'],
-        cache_key='processing_rules'
+        cache_key='processing_rules',
+        archive_status=archive_status
     )
 
 
 @main_bp.route('/<client>/processing-rules/export')
 def processing_rules_export():
-    """Export processing rules as CSV (always uses API 1.4)"""
-    # Processing rules are NOT available in API 2.0, so we always use 1.4
+    """Export processing rules as CSV (API 1.4 only — archive fallback)"""
     api = get_api_service_v14()
     rsid = get_rsid()
 
-    raw_data = get_cached_data('processing_rules', lambda: api.get_processing_rules(rsid), ttl_hours=CONFIG_TTL_HOURS, fallback_stale=True)
+    raw_data, _archive_status = get_legacy_data('processing_rules', lambda: api.get_processing_rules(rsid))
     data = transform_data(raw_data, PROCRULES_COLUMNS)
 
     return generate_csv(data, f'{rsid}_processing_rules.csv')
@@ -1639,29 +1679,30 @@ def marketing_channels_export():
 
 @main_bp.route('/<client>/channel-rules')
 def channel_rules():
-    """Display marketing channel rules (always uses API 1.4 - not available in 2.0)"""
-    # Channel rules are NOT available in API 2.0, so we always use 1.4
+    """Display marketing channel rules (API 1.4 only — served from archive after the sunset)"""
+    # Channel rules are NOT available in API 2.0. After Adobe retires 1.4
+    # (August 2026) this page serves the long-lived archive snapshot.
     api = get_api_service_v14()
     rsid = get_rsid()
 
-    raw_data = get_cached_data('channel_rules', lambda: api.get_marketing_channel_rules(rsid), ttl_hours=CONFIG_TTL_HOURS, fallback_stale=True)
+    raw_data, archive_status = get_legacy_data('channel_rules', lambda: api.get_marketing_channel_rules(rsid))
     data = transform_data(raw_data, MKTRULES_COLUMNS)
 
     return render_listing(
         'Channel Rules', data, list(MKTRULES_COLUMNS.values()), 'channel-rules',
         monospace_columns=['Query String', 'Hit Attribute', 'Hit Query Param', 'Matches'],
-        cache_key='channel_rules'
+        cache_key='channel_rules',
+        archive_status=archive_status
     )
 
 
 @main_bp.route('/<client>/channel-rules/export')
 def channel_rules_export():
-    """Export channel rules as CSV (always uses API 1.4)"""
-    # Channel rules are NOT available in API 2.0, so we always use 1.4
+    """Export channel rules as CSV (API 1.4 only — archive fallback)"""
     api = get_api_service_v14()
     rsid = get_rsid()
 
-    raw_data = get_cached_data('channel_rules', lambda: api.get_marketing_channel_rules(rsid), ttl_hours=CONFIG_TTL_HOURS, fallback_stale=True)
+    raw_data, _archive_status = get_legacy_data('channel_rules', lambda: api.get_marketing_channel_rules(rsid))
     data = transform_data(raw_data, MKTRULES_COLUMNS)
 
     return generate_csv(data, f'{rsid}_channel_rules.csv')
@@ -1970,6 +2011,69 @@ def cache_refresh(cache_key):
         warm_cache_key(g.client_slug, rsid, ctx['cache'], ctx['api_v2'], ctx['api_v14'], cache_key)
 
     return redirect(request.referrer or url_for('main.cache_view', client=g.client_slug))
+
+
+# =============================================================================
+# API 1.4 Archive Routes
+# =============================================================================
+
+def _render_archive_page(message=None, message_ok=True):
+    """Build the archive admin page context and render it.
+
+    Shared by the GET view and the import POST so the latter can re-render
+    the page with a success or error message (same pattern as cache_clear).
+    """
+    archive = LegacyArchiveService(g.cache, get_rsid())
+
+    areas = []
+    for area, config in ARCHIVED_AREAS.items():
+        snapshot = archive.get_snapshot(area)
+        areas.append({
+            'area': area,
+            'label': config['label'],
+            'required_keys': config['required_keys'],
+            'status': archive.get_status(area),
+            'row_count': len(snapshot['data']) if snapshot else None,
+        })
+
+    return render_template(
+        'archive.html',
+        title='API 1.4 Archive',
+        areas=areas,
+        rsid=get_rsid(),
+        cache_info=get_cache_info(),
+        active_tab='cache',
+        message=message,
+        message_ok=message_ok,
+    )
+
+
+@main_bp.route('/<client>/archive')
+def archive_view():
+    """Display archive status for API-1.4-derived data and the import form.
+
+    Adobe retires API 1.4 in August 2026. This page shows, per feature area,
+    whether the data is fresh, stale, served from the archive snapshot, or
+    unavailable — and lets an admin import a snapshot manually.
+    """
+    return _render_archive_page()
+
+
+@main_bp.route('/<client>/archive/import', methods=['POST'])
+def archive_import():
+    """Import a manually supplied archive snapshot.
+
+    POST-only for the same CSRF reasons as cache_refresh. Validation lives
+    in LegacyArchiveService.import_snapshot; this route only passes the form
+    fields through and re-renders the page with the outcome message.
+    """
+    area = request.form.get('area', '')
+    payload = request.form.get('payload', '')
+
+    archive = LegacyArchiveService(g.cache, get_rsid())
+    ok, message = archive.import_snapshot(area, payload)
+
+    return _render_archive_page(message=message, message_ok=ok)
 
 
 # =============================================================================

@@ -19,8 +19,9 @@ def _build_client_services(client_slug: str, config: dict) -> dict:
                    ``API_VERSION == '2.0'``.  Requires ``CLIENT_ID``,
                    ``CLIENT_SECRET``, and ``ORGANIZATION_ID`` in the config.
     - ``api_v14``: ``AdobeAnalyticsService`` (WSSE, API 1.4) — always created
-                   because API 1.4 is still needed for processing rules, marketing
-                   channels, and other endpoints not yet available in 2.0.
+                   because API 1.4 is still the only source for processing rules,
+                   marketing channel rules, and listvar config (no 2.0 equivalent;
+                   Adobe retires 1.4 in August 2026 — see docs/api-1.4-sunset.md).
     - ``launch``:  ``AdobeLaunchService`` (Reactor API) — only when
                    ``API_VERSION == '2.0'``, ``LAUNCH_ENABLED`` is truthy,
                    and ``LAUNCH_PROPERTY_ID`` is provided.  Uses a separate
