@@ -5,6 +5,8 @@ Tests for importing rules from pages saved in the Adobe admin UI (issue #100).
   must produce the same row shapes Meridian archived from API 1.4
 - LegacyArchiveService.import_admin_page: the checks that protect the
   existing snapshot (wrong page, wrong report suite, no rules)
+- pick_admin_page: choosing the rules page from a "Save As" upload (outer
+  page plus folder)
 - the archive import route: file upload, and the imported rows showing up
   on the listing pages
 
@@ -26,6 +28,8 @@ from app.services.admin_ui_import import (
     detect_page,
     page_rsid,
     parse_admin_page,
+    pick_admin_page,
+    saved_frame_path,
     parse_channel_rules,
     parse_processing_rules,
 )
@@ -43,6 +47,14 @@ EXISTING_RULES = [
 
 def _page(name: str) -> str:
     return (FIXTURES / f"{name}.html").read_text()
+
+
+# The outer page "Save As > Webpage, Complete" writes beside its _files folder.
+SAVED_WRAPPER = (
+    '<html><body><iframe id="exc-app-sandbox" name="Main Content" '
+    'src="./rules%20page_files/saved_resource.html" title="Main Content">'
+    '</iframe></body></html>'
+)
 
 
 def _without_processing_rules(page: str) -> str:
@@ -266,6 +278,53 @@ class TestParseAdminPage:
             parse_admin_page("processing_rules", html)
 
 
+class TestPickAdminPage:
+    def test_saved_frame_path_reads_the_iframe(self):
+        assert saved_frame_path(SAVED_WRAPPER) == "rules page_files/saved_resource.html"
+
+    def test_saved_frame_path_ignores_other_pages(self, proc_page):
+        assert saved_frame_path(proc_page) is None
+
+    def test_picks_the_rules_page_from_a_save_as_upload(self, proc_page):
+        pages = [("rules page.html", SAVED_WRAPPER),
+                 ("rules page_files/other.html", "<html></html>"),
+                 ("rules page_files/saved_resource.html", proc_page)]
+
+        assert pick_admin_page("processing_rules", pages) == (proc_page, None)
+
+    def test_picks_the_selected_area_when_both_pages_are_uploaded(self, proc_page, channel_page):
+        pages = [("proc.html", proc_page), ("channel.html", channel_page)]
+
+        assert pick_admin_page("channel_rules", pages) == (channel_page, None)
+
+    def test_two_pages_for_the_same_area_are_refused(self, proc_page):
+        html, message = pick_admin_page("processing_rules", [("a.html", proc_page),
+                                                             ("b.html", proc_page)])
+
+        assert html is None
+        assert "2 Processing Rules pages" in message
+        assert "a.html, b.html" in message
+
+    def test_other_area_page_is_passed_on_for_its_message(self, channel_page):
+        assert pick_admin_page("processing_rules", [("c.html", channel_page)]) == (channel_page, None)
+
+    def test_outer_save_as_page_names_the_file_to_upload(self):
+        html, message = pick_admin_page("processing_rules", [("rules page.html", SAVED_WRAPPER)])
+
+        assert html is None
+        assert "'rules page.html' is the outer page" in message
+        assert "'rules page_files/saved_resource.html'" in message
+
+    def test_unrecognised_page_is_passed_on_for_the_generic_message(self):
+        assert pick_admin_page("processing_rules", [("x.html", "<p>hi</p>")]) == ("<p>hi</p>", None)
+
+    def test_nothing_uploaded(self):
+        html, message = pick_admin_page("processing_rules", [])
+
+        assert html is None
+        assert "No HTML page was uploaded" in message
+
+
 class TestImportAdminPage:
     def test_imports_processing_rules(self, archive, proc_page):
         ok, message = archive.import_admin_page("processing_rules", proc_page)
@@ -408,3 +467,37 @@ class TestArchiveImportRoute:
         })
 
         assert "Imported 1 row into" in resp.get_data(as_text=True)
+
+    def test_save_as_folder_upload_imports_the_rules_page(self, client, proc_page):
+        resp = client.post(
+            "/acme/archive/import",
+            data={"area": "processing_rules", "page_file": [
+                (io.BytesIO(SAVED_WRAPPER.encode()), "rules page.html"),
+                (io.BytesIO(b"var x = 1;"), "rules page_files/app.js"),
+                (io.BytesIO(proc_page.encode()), "rules page_files/saved_resource.html"),
+            ]},
+            content_type="multipart/form-data",
+        )
+
+        assert "Imported 8 rows" in resp.get_data(as_text=True)
+
+    def test_outer_save_as_page_alone_explains_what_to_upload(self, client):
+        body = self._upload(client, "processing_rules", SAVED_WRAPPER,
+                            filename="rules page.html").get_data(as_text=True)
+
+        assert "alert-danger" in body
+        assert "is the outer page that Save As creates" in body
+        assert "saved_resource.html" in body
+
+    def test_only_non_html_files_are_refused(self, client):
+        body = self._upload(client, "processing_rules", "var x = 1;",
+                            filename="app.js").get_data(as_text=True)
+
+        assert "No HTML page was uploaded" in body
+
+    def test_archive_page_offers_a_folder_drop(self, client):
+        body = client.get("/acme/archive").get_data(as_text=True)
+
+        assert 'id="page-drop"' in body
+        assert "webkitdirectory" in body
+        assert 'name="page_file"' in body and "multiple" in body
