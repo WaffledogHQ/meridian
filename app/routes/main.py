@@ -2191,7 +2191,7 @@ def _render_archive_page(message=None, message_ok=True):
         areas=areas,
         rsid=get_rsid(),
         cache_info=get_cache_info(),
-        active_tab='cache',
+        active_tab='archive',
         message=message,
         message_ok=message_ok,
     )

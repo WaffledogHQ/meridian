@@ -88,9 +88,11 @@ For the three areas with no 2.0 replacement, `LegacyArchiveService`
   snapshot → empty listing with a notice. Never an error page. Old cached
   copies from API 1.4 can't hide a newer import (#105), and a successful
   import deletes the area's live cache key.
-- Banners on listing pages show the state: a blue "frozen as of `<date>`"
-  banner when serving the archive, a red banner with an import link when
-  nothing exists.
+- Listing pages show the state. When serving the archive, a small note in
+  the table toolbar, between the buttons and the filter, gives the archive
+  date and source ("Archived 2026-11-29 11:48 (admin UI import)") and links
+  to the Archive page. When nothing exists, a red banner links to the import.
+  The Archive page is also in the cog menu.
 - The Overview page shows per-area freshness badges
   (Fresh / Stale / Frozen / Unavailable).
 - The Overview page's Processing Rules and ListVars tiles count the same
@@ -148,9 +150,8 @@ missing or outdated, and no admin UI page is available:
    - Processing Rules: `title`, `rules`, `actions`
    - Marketing Channel Rules: `channel_id`
    - ListVars: `name`
-3. The page confirms the import; listing pages then show the frozen banner
-   with "manual import" as the source ("imported from the admin UI" for a
-   page upload).
+3. The page confirms the import; listing pages then show the archive note
+   with "manual import" as the source ("admin UI import" for a page upload).
 
 ## Configuration
 
@@ -180,7 +181,7 @@ missing or outdated, and no admin UI page is available:
 | Symptom | Cause | Fix |
 |---|---|---|
 | Red "no archived snapshot exists" banner | No snapshot was captured before 1.4 was retired, or Clear All Cache deleted it | Import manually via `/<client>/archive` |
-| Frozen banner with old date | Serving the archive; data can't be refreshed from Adobe | Manual import, if a newer export exists |
+| Archive note with an old date | Serving the archive; data can't be refreshed from Adobe | Manual import, if a newer export exists |
 | Import rejected | JSON not a list of row dicts, or rows missing required fields | Copy the exact array from a cache file's area key |
 | Admin page import rejected | Wrong page for the area, another report suite's page, or Adobe changed the page layout | Save the right page for this report suite and upload its `_files` folder; if the layout changed, update `admin_ui_import.py` |
 | "…is the outer page that Save As creates" | Only `<name>.html` was uploaded; the rules are in the `_files` folder | Drop or choose the folder instead, as the message says |
