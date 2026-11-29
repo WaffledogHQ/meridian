@@ -75,6 +75,8 @@
                     <a href="/{{ client_slug }}/segments/{{ row.segment_id }}">{{ row[col] }}</a>
                 {% elif col == 'Name' and row.cm_id %}
                     <a href="/{{ client_slug }}/calculated-metrics/{{ row.cm_id }}">{{ row[col] }}</a>
+                {% elif col == 'Color' and row.swatch_color %}
+                    <span class="color-swatch" style="background-color: #{{ row.swatch_color }}" aria-hidden="true"></span><code>{{ row[col] }}</code>
                 {% elif col in column_badges and row[col] and (row[col] | lower) in column_badges[col] %}
                     {{ column_badges[col][row[col] | lower] | safe }}
                 {% elif col in preformatted_columns %}

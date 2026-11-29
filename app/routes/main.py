@@ -836,9 +836,15 @@ PROCRULES_COLUMNS = {
 MKTCHANNELS_COLUMNS = {
     'name': 'Marketing Channel Name',
     'channel_id': 'Channel ID',
+    'type': 'Type',
     'enabled': 'Enabled',
-    'override_last_touch_channel': 'Override Last Touch Channel'
+    'override_last_touch_channel': 'Override Last Touch Channel',
+    'channel_breakdown': 'Channel Breakdown',
+    'color': 'Color',
 }
+
+# Adobe returns channel colours as six hex digits without the leading '#'.
+_HEX_COLOR_RE = re.compile(r'[0-9A-Fa-f]{6}')
 
 MKTRULES_COLUMNS = {
     'ruleset': 'Ruleset',
@@ -1691,7 +1697,14 @@ def marketing_channels():
     raw_data = get_cached_data('marketing_channels', lambda: api.get_marketing_channels(rsid), ttl_hours=CONFIG_TTL_HOURS, fallback_stale=True)
     data = transform_data(raw_data, MKTCHANNELS_COLUMNS)
 
-    return render_listing('Marketing Channels', data, list(MKTCHANNELS_COLUMNS.values()), 'marketing-channels', cache_key='marketing_channels')
+    # The template draws a swatch from 'swatch_color'. Only a valid hex value
+    # gets one, because it is written into an inline style attribute.
+    for row in data:
+        color = str(row['Color'] or '')
+        if _HEX_COLOR_RE.fullmatch(color):
+            row['swatch_color'] = color
+
+    return render_listing('Marketing Channels', data, list(MKTCHANNELS_COLUMNS.values()), 'marketing-channels', cache_key='marketing_channels', monospace_columns=['Color'])
 
 
 @main_bp.route('/<client>/marketing-channels/export')
