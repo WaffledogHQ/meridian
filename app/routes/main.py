@@ -2107,7 +2107,10 @@ def cache_clear():
         rsid=rsid,
         active_tab='cache',
         archived_keys=ARCHIVED_AREAS,
-        message='Cache cleared successfully'
+        message='Cache cleared successfully',
+        # Clearing deletes the archive_* snapshots with the rest of the file.
+        # That is intended: they must be re-imported fresh (see !117).
+        archives_cleared=True,
     )
 
 

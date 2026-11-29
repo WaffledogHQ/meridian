@@ -80,6 +80,10 @@ For the three areas with no 2.0 replacement, `LegacyArchiveService`
   `source`). Meridian no longer fetches these areas.
 - The cache warmer, and clearing one of these keys from the Cache page, copy
   any remaining cached copy into the snapshot, so data is never lost.
+- **Clear All Cache deletes the snapshots too.** This is intended: after a
+  full clear, every archive must be re-imported fresh via `/<client>/archive`.
+  Both Clear Cache buttons ask for confirmation first, and the Cache page
+  then shows a re-import notice.
 - Page fallback order: fresh cache → stale cache → archive snapshot → empty
   listing with a notice. Never an error page.
 - Banners on listing pages show the state: a blue "frozen as of `<date>`"
@@ -169,7 +173,7 @@ missing or outdated, and no admin UI page is available:
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Red "no archived snapshot exists" banner | No snapshot was captured before 1.4 was retired | Import manually via `/<client>/archive` |
+| Red "no archived snapshot exists" banner | No snapshot was captured before 1.4 was retired, or Clear All Cache deleted it | Import manually via `/<client>/archive` |
 | Frozen banner with old date | Serving the archive; data can't be refreshed from Adobe | Manual import, if a newer export exists |
 | Import rejected | JSON not a list of row dicts, or rows missing required fields | Copy the exact array from a cache file's area key |
 | Admin page import rejected | Wrong page for the area, another report suite's page, or Adobe changed the page layout | Save the right page for this report suite and upload its `_files` folder; if the layout changed, update `admin_ui_import.py` |

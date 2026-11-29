@@ -20,6 +20,8 @@
 - If the cache file can't be read, `set()` doesn't write over it and returns `False`. Archive imports (`import_snapshot`, `import_admin_page`) check this and report the failure instead of confirming the import.
 - `clear_key()` no longer rewrites the file when the key isn't there.
 
+Clear All Cache still deletes the `archive_*` snapshots with the rest of the file. That is intended: after a full clear, the archives must be re-imported fresh. Both Clear Cache buttons now ask for confirmation, and the Cache page shows a re-import notice afterwards.
+
 The lock only covers threads in one process. Docker runs a single process; several gunicorn workers would also need `fcntl.flock`.
 
 ---
@@ -37,5 +39,5 @@ The lock only covers threads in one process. Docker runs a single process; sever
 
 ## Validation
 
-- Full suite: `uv run pytest` → **307 passed**
+- Full suite: `uv run pytest` → **309 passed**
 - The two concurrency tests failed on every run against the old code.

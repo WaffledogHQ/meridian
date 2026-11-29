@@ -219,7 +219,8 @@
                 {% else %}
                 <div class="text-muted mb-3" style="font-size: 13px;">No cache data yet.</div>
                 {% endif %}
-                <a href="/{{ client_slug }}/cache/clear" class="btn btn-sm btn-outline-secondary">Clear &amp; Refresh Cache</a>
+                <a href="/{{ client_slug }}/cache/clear" class="btn btn-sm btn-outline-secondary"
+                   onclick="return confirm('This also deletes the archived Processing Rules, Marketing Channel Rules and ListVars. Adobe can\'t supply them again, so they must be re-imported on the Archive page. Clear the cache?')">Clear &amp; Refresh Cache</a>
 
                 {% if legacy_status %}
                 <hr>

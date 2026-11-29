@@ -132,3 +132,24 @@ class TestArchivedAreaText:
         assert "Processing rules data is not available" in body
         assert "temporarily unreachable" not in body
         assert "/acme/archive" in body
+
+
+class TestClearCacheWarnsAboutArchives:
+    """Clear All Cache deletes the archive snapshots too (intended, see !117),
+    so the page warns before and after."""
+
+    def test_clear_button_asks_for_confirmation(self, client):
+        body = client.get("/acme/cache").get_data(as_text=True)
+
+        assert "return confirm(" in body
+        assert "must be re-imported on the Archive page" in body
+
+    def test_clear_deletes_archives_and_says_so(self, client, cache):
+        archive = LegacyArchiveService(cache, RSID)
+        archive.save_snapshot("processing_rules", SAMPLE_RULES, source="manual")
+
+        body = client.get("/acme/cache/clear").get_data(as_text=True)
+
+        assert archive.get_snapshot("processing_rules") is None
+        assert "were deleted with the cache" in body
+        assert 'href="/acme/archive"' in body
