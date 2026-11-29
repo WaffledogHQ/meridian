@@ -1366,20 +1366,14 @@ def evar_detail(evar_id: str):
                 g.stale_cache_notices = []
             g.stale_cache_notices.append(notice)
 
-    # Parse expiration & allocation from the API 2.0 description field.
-    # This avoids dependence on API 1.4 (deprecated August 2026).
+    # eVar configuration (allocation, expiration, merchandising, binding
+    # events) now comes from the API 2.0 expansion fields, with a
+    # description-text fallback for cached payloads that predate them.
     dimension = dimension.copy() if dimension else {}
-    parsed = AdobeAnalyticsV2Service.parse_description_metadata(dimension.get('description', ''))
-    if parsed['expiration_type']:
-        dimension['expiration_type'] = parsed['expiration_type']
-    if parsed['expiration_custom_days']:
-        dimension['expiration_custom_days'] = parsed['expiration_custom_days']
-    if parsed['allocation_type']:
-        dimension['allocation_type'] = parsed['allocation_type']
+    dimension.update(AdobeAnalyticsV2Service.extract_evar_config(dimension))
 
-    # Fallback: merge API 1.4 data for fields not available from API 2.0
-    # (merchandising_syntax, binding_events, enabled).
-    # Also backfill expiration/allocation if the description didn't contain them.
+    # Backfill from API 1.4 for anything still missing — notably 'enabled',
+    # which API 2.0 does not expose. Sunset: August 2026.
     if evar_config:
         if not dimension.get('expiration_type'):
             dimension['expiration_type'] = str(evar_config.get('expiration_type', ''))
@@ -1654,9 +1648,10 @@ def processing_rules_export():
 
 @main_bp.route('/<client>/marketing-channels')
 def marketing_channels():
-    """Display marketing channels (uses API 1.4 for full config data)"""
-    # Marketing channel config is better exposed in API 1.4
-    api = get_api_service_v14()
+    """Display marketing channels (API 2.0, falls back to 1.4 for legacy clients)"""
+    # Both services expose get_marketing_channels() with the same output
+    # shape, so 1.4-only clients keep working via g.api.
+    api = get_api_service()
     rsid = get_rsid()
 
     raw_data = get_cached_data('marketing_channels', lambda: api.get_marketing_channels(rsid), ttl_hours=CONFIG_TTL_HOURS, fallback_stale=True)
@@ -1667,8 +1662,8 @@ def marketing_channels():
 
 @main_bp.route('/<client>/marketing-channels/export')
 def marketing_channels_export():
-    """Export marketing channels as CSV (uses API 1.4)"""
-    api = get_api_service_v14()
+    """Export marketing channels as CSV (API 2.0, falls back to 1.4 for legacy clients)"""
+    api = get_api_service()
     rsid = get_rsid()
 
     raw_data = get_cached_data('marketing_channels', lambda: api.get_marketing_channels(rsid), ttl_hours=CONFIG_TTL_HOURS, fallback_stale=True)

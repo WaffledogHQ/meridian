@@ -39,12 +39,13 @@ def warm_cache_key(client_slug: str, rsid: str, cache: CacheService, api_v2, api
 
     The fetch logic is split across two API versions:
 
-    - **API 1.4** (always available): processing rules, marketing channel rules
-      and channels, and list variables.  These endpoints are not yet exposed
-      in API 2.0.
+    - **API 1.4** (always available): processing rules, marketing channel
+      rules, and list variables.  These endpoints are not exposed in API 2.0
+      (Adobe retires API 1.4 in August 2026).
     - **API 2.0** (when ``api_v2`` is not None): dimensions, events, segments,
-      and calculated metrics.  These are skipped for clients configured for
-      API 1.4 only, since the service object will be ``None``.
+      calculated metrics, and marketing channels.  For clients configured for
+      API 1.4 only, marketing channels fall back to the 1.4 fetch and the
+      rest are skipped, since the service object will be ``None``.
 
     If the key is already fresh in cache, ``get_or_set`` returns the cached
     value immediately without making an API call.
@@ -73,11 +74,14 @@ def warm_cache_key(client_slug: str, rsid: str, cache: CacheService, api_v2, api
     }
     if api_v2 is not None:
         # Keys that rely on API 2.0 — only added when the client uses OAuth2.
+        # marketing_channels overrides the 1.4 default above now that the
+        # 2.0 endpoint covers the same data.
         fetch_map.update({
             'dimensions':         lambda: api_v2.get_dimensions(rsid),
             'events':             lambda: api_v2.get_success_events(rsid),
             'segments':           lambda: api_v2.get_segments(rsid),
             'calculated_metrics': lambda: api_v2.get_calculated_metrics(rsid),
+            'marketing_channels': lambda: api_v2.get_marketing_channels(rsid),
         })
 
     fetch_func = fetch_map.get(cache_key)
