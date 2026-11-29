@@ -41,7 +41,6 @@ from flask import Blueprint, render_template, current_app, Response, request, js
 import requests
 from markupsafe import Markup, escape
 
-from app.services.adobe_analytics import AdobeAnalyticsService
 from app.services.adobe_analytics_v2 import AdobeAnalyticsV2Service
 from app.services.cache import CONFIG_TTL_HOURS
 from app.services.legacy_archive import ARCHIVED_AREAS, LegacyArchiveService
@@ -82,7 +81,6 @@ def _load_client_context():
         abort(404)
     g.client_config = ctx['config']
     g.api           = ctx['api_v2']
-    g.api_v14       = ctx['api_v14']
     g.launch        = ctx.get('launch')
     g.cache         = ctx['cache']
 
@@ -112,14 +110,14 @@ def _render_api_error(exc: Exception, status: int = 503):
 
 
 @main_bp.app_errorhandler(requests.exceptions.RequestException)
-def handle_api14_error(exc: requests.exceptions.RequestException):
+def handle_api_error(exc: requests.exceptions.RequestException):
     """Catch any unhandled requests error and show a friendly error page.
 
     This covers ReadTimeout, ConnectionError, HTTPError, etc. that bubble up
-    from API 1.4 calls in route functions.  API 1.4 errors that are already
-    caught inside ThreadPoolExecutor loops (evar_detail) don't reach here.
+    from Adobe API calls in route functions.  Errors already caught inside
+    ThreadPoolExecutor loops (evar_detail) don't reach here.
     """
-    logger.warning("API 1.4 request failed — returning error page: %s", exc)
+    logger.warning("Adobe API request failed — returning error page: %s", exc)
     return _render_api_error(exc)
 
 
@@ -166,11 +164,6 @@ def inject_globals():
 def get_api_service():
     """Get the primary Adobe Analytics service for the current client."""
     return g.api
-
-
-def get_api_service_v14() -> AdobeAnalyticsService:
-    """Get the API 1.4 service for the current client (used for processing rules)."""
-    return g.api_v14
 
 
 def get_rsid() -> str:
@@ -2420,7 +2413,7 @@ _ASSETS_DIR = os.path.join(
 
 
 def _load_debug_endpoints() -> list[dict]:
-    """Parse both Swagger specs and return a flat list of endpoint descriptors.
+    """Parse the API 2.0 Swagger spec and return a flat list of endpoint descriptors.
 
     Results are cached in a module-level variable since the specs are static
     files that never change at runtime.
@@ -2430,42 +2423,6 @@ def _load_debug_endpoints() -> list[dict]:
         return _load_debug_endpoints._cache  # type: ignore[attr-defined]
 
     endpoints: list[dict] = []
-
-    # ── API 1.4 ──────────────────────────────────────────────────────────────
-    path14 = os.path.join(_ASSETS_DIR, 'swagger', 'adobe_analytics_api_1.4_swagger.json')
-    if os.path.exists(path14):
-        with open(path14) as fh:
-            spec14 = json.load(fh)
-        all_schemas = spec14.get('components', {}).get('schemas', {})
-
-        def _resolve(schema: dict, depth: int = 0) -> dict:
-            if depth > 4:
-                return {'type': 'any'}
-            if '$ref' in schema:
-                name = schema['$ref'].split('/')[-1]
-                return _resolve(all_schemas.get(name, {}), depth + 1)
-            t = schema.get('type', 'object')
-            if t == 'array':
-                return {'type': 'array', 'items': _resolve(schema.get('items', {}), depth + 1)}
-            props = schema.get('properties', {})
-            if props:
-                return {'type': 'object', 'properties': {k: _resolve(v, depth + 1) for k, v in props.items()}}
-            return {'type': t}
-
-        for path, methods in spec14.get('paths', {}).items():
-            method_name = path.split('method=')[-1] if 'method=' in path else path
-            for _http_m, ep_spec in methods.items():
-                params: dict[str, str] = {}
-                for _ct, sw in ep_spec.get('requestBody', {}).get('content', {}).items():
-                    resolved = _resolve(sw.get('schema', {}))
-                    params = {k: v.get('type', 'string') for k, v in resolved.get('properties', {}).items()}
-                endpoints.append({
-                    'api': '1.4',
-                    'tag': ep_spec.get('tags', ['Other'])[0],
-                    'method': method_name,
-                    'summary': ep_spec.get('summary', ''),
-                    'params': params,
-                })
 
     # ── API 2.0 ──────────────────────────────────────────────────────────────
     path20 = os.path.join(_ASSETS_DIR, 'swagger', 'adobe_analytics_api_2.0_swagger.json')
@@ -2501,7 +2458,7 @@ def _load_debug_endpoints() -> list[dict]:
 
 @main_bp.route('/<client>/debug')
 def api_debug():
-    """Interactive debug page for exploring Adobe Analytics API 1.4 and 2.0 endpoints."""
+    """Interactive debug page for exploring Adobe Analytics API 2.0 endpoints."""
     endpoints = _load_debug_endpoints()
     rsid = get_rsid()
     return render_template(
@@ -2511,7 +2468,6 @@ def api_debug():
         rsid=rsid,
         cache_info=get_cache_info(),
         endpoints_json=json.dumps(endpoints),
-        configured_api_version='2.0',
     )
 
 
@@ -2519,44 +2475,39 @@ def api_debug():
 def api_debug_call():
     """Proxy a raw API call from the debug page and return the JSON response."""
     payload = request.json or {}
-    api_ver = payload.get('api')
 
     try:
-        if api_ver == '1.4':
-            svc = get_api_service_v14()
-            result = svc._make_request(payload['method'], payload.get('body') or {})
+        http_method = payload.get('http_method', 'GET')
+        path_template = payload.get('path', '')
+        # POST is allowed only for known read-only endpoints.
+        # All other non-GET methods (PUT, DELETE, PATCH) and unknown POSTs are blocked.
+        _ALLOWED_POST_PATHS = {
+            '/reports',                                    # Run a report (read-only by design)
+            '/reports/realtime',                           # Run a realtime report (read-only)
+            '/calculatedmetrics/validate',                 # Validate a metric definition (no write)
+            '/segments/validate',                          # Validate a segment definition (no write)
+            '/projects/validate',                          # Validate a project definition (no write)
+            '/componentmetadata/shares/component/search',  # Search shares (read-only)
+            '/componentmetadata/tags/component/search',    # Search tags (read-only)
+        }
+        if http_method == 'POST' and path_template not in _ALLOWED_POST_PATHS:
+            return jsonify({'success': False, 'error': 'POST is only enabled for read-only endpoints (/reports, /reports/realtime, /*/validate, /*/search). Write operations are not permitted.'})
+        if http_method not in ('GET', 'POST'):
+            return jsonify({'success': False, 'error': f'{http_method} requests are disabled in the API debug page'})
+        svc = get_api_service()
+        body = dict(payload.get('body') or {})
+
+        # Substitute {paramName} placeholders from the body into the path,
+        # so path params don't end up URL-encoded in the query string.
+        resolved_path = path_template
+        for param_name in re.findall(r'\{(\w+)\}', path_template):
+            if param_name in body:
+                resolved_path = resolved_path.replace(f'{{{param_name}}}', str(body.pop(param_name)))
+
+        if http_method == 'GET':
+            result = svc._make_request(resolved_path, 'GET', params=body or None)
         else:
-            http_method = payload.get('http_method', 'GET')
-            path_template = payload.get('path', '')
-            # POST is allowed only for known read-only endpoints.
-            # All other non-GET methods (PUT, DELETE, PATCH) and unknown POSTs are blocked.
-            _ALLOWED_POST_PATHS = {
-                '/reports',                                    # Run a report (read-only by design)
-                '/reports/realtime',                           # Run a realtime report (read-only)
-                '/calculatedmetrics/validate',                 # Validate a metric definition (no write)
-                '/segments/validate',                          # Validate a segment definition (no write)
-                '/projects/validate',                          # Validate a project definition (no write)
-                '/componentmetadata/shares/component/search',  # Search shares (read-only)
-                '/componentmetadata/tags/component/search',    # Search tags (read-only)
-            }
-            if http_method == 'POST' and path_template not in _ALLOWED_POST_PATHS:
-                return jsonify({'success': False, 'error': 'POST is only enabled for read-only endpoints (/reports, /reports/realtime, /*/validate, /*/search). Write operations are not permitted.'})
-            if http_method not in ('GET', 'POST'):
-                return jsonify({'success': False, 'error': f'{http_method} requests are disabled in the API debug page'})
-            svc = get_api_service()
-            body = dict(payload.get('body') or {})
-
-            # Substitute {paramName} placeholders from the body into the path,
-            # so path params don't end up URL-encoded in the query string.
-            resolved_path = path_template
-            for param_name in re.findall(r'\{(\w+)\}', path_template):
-                if param_name in body:
-                    resolved_path = resolved_path.replace(f'{{{param_name}}}', str(body.pop(param_name)))
-
-            if http_method == 'GET':
-                result = svc._make_request(resolved_path, 'GET', params=body or None)
-            else:
-                result = svc._make_request(resolved_path, http_method, json_data=body or None)
+            result = svc._make_request(resolved_path, http_method, json_data=body or None)
 
         return jsonify({'success': True, 'data': result})
 

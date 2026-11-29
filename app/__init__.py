@@ -17,9 +17,6 @@ def _build_client_services(client_slug: str, config: dict) -> dict:
 
     - ``api_v2``:  ``AdobeAnalyticsV2Service`` (OAuth2, API 2.0).  Requires
                    ``CLIENT_ID``, ``CLIENT_SECRET``, and ``ORGANIZATION_ID``.
-    - ``api_v14``: ``AdobeAnalyticsService`` (WSSE, API 1.4) — no longer called
-                   at runtime (API 1.4 is decommissioned); removed in phase 3
-                   of docs/api-1.4-removal-plan.md.
     - ``launch``:  ``AdobeLaunchService`` (Reactor API) — only when
                    ``LAUNCH_ENABLED`` is truthy and ``LAUNCH_PROPERTY_ID``
                    is provided.  Uses a separate
@@ -32,14 +29,13 @@ def _build_client_services(client_slug: str, config: dict) -> dict:
         config:      Client config dict loaded from the JSON secrets file.
 
     Returns:
-        Dict with keys ``config``, ``api_v2``, ``api_v14``, ``launch``, ``cache``.
+        Dict with keys ``config``, ``api_v2``, ``launch``, ``cache``.
 
     Raises:
         RuntimeError: If any required OAuth key is missing.
     """
     from app.services.adobe_auth import OAuth2Auth
     from app.services.adobe_analytics_v2 import AdobeAnalyticsV2Service
-    from app.services.adobe_analytics import AdobeAnalyticsService
     from app.services.cache import CacheService
 
     _required_v2_keys = ('CLIENT_ID', 'CLIENT_SECRET', 'ORGANIZATION_ID')
@@ -58,12 +54,6 @@ def _build_client_services(client_slug: str, config: dict) -> dict:
         auth_service=auth,
         client_id=config['CLIENT_ID'],
         org_id=config['ORGANIZATION_ID'],
-    )
-
-    api_v14 = AdobeAnalyticsService(
-        username=config.get('AW_USERNAME'),
-        secret=config.get('AW_SECRET'),
-        request_timeout=config.get('API_V14_TIMEOUT', 5.0),
     )
 
     launch = None
@@ -100,7 +90,6 @@ def _build_client_services(client_slug: str, config: dict) -> dict:
     return {
         'config':  config,
         'api_v2':  api_v2,
-        'api_v14': api_v14,
         'launch':  launch,
         'cache':   cache,
     }
