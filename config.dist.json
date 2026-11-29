@@ -5,9 +5,6 @@
     "AW_REPORTSUITE_ID":       "<RSID>",
     "REPORTSUITE_NAME":        "<HUMAN-READABLE REPORT SUITE NAME (optional, falls back to RSID)>",
 
-    "_comment_api_version":    "Set API_VERSION to '2.0' for OAuth2, or '1.4' for WSSE (legacy)",
-    "API_VERSION":             "2.0",
-
     "_comment_oauth2":         "OAuth2 credentials from Adobe I/O Console (API 2.0)",
 
     "AODBE_PROJECT_NAME":      "<NAME OF THE PROJECT IN ADOBE I/O CONSOLE>",
@@ -17,17 +14,10 @@
     "SCOPES":                  "openid, AdobeID, additional_info.projectedProductContext",
     "ORGANIZATION_ID":         "<YOUR_ORG_ID>@AdobeOrg",
 
-    "_comment_wsse":           "WSSE credentials for API 1.4 (legacy, also used for processing rules)",
-    "AW_USERNAME":             "<WSSE USERNAME:ORG NAME>",
-    "AW_SECRET":               "<WSSE SECRET>",
-
-    "_comment_api14_timeout":  "Timeout in seconds for API 1.4 HTTP requests. Increase if you see spurious timeouts on slow connections. 500ms (0.5) is possible but aggressive; 5 is a safe default for cross-Pacific calls.",
-    "API_V14_TIMEOUT":         5,
-
     "_comment_ec":             "Optional: your Adobe Experience Cloud company alias — the '@...' part in Experience Cloud URLs (e.g. 'originenergy' for https://experience.adobe.com/#/@originenergy/...). When set, Segment and Calculated Metric detail pages show a clickable deep-link to the Adobe Analytics UI. Leave blank or omit to hide the link.",
     "EXPERIENCE_CLOUD_ORG":    "Optional. Enables linking segments and calculated metrics back into Adobe Analytics. Input the part after @ in the URL bar when you're in Analytics",
 
-    "_comment_launch":         "Adobe Experience Platform Tags (Launch) integration (Roadmap v2-003). Set LAUNCH_ENABLED to true and provide the Tags Property ID to surface Launch rules on dimension detail pages. Requires API_VERSION 2.0 and the Reactor API scope added to your Adobe I/O project. LAUNCHPAD_URL enables deep-links from Meridian to the Launchpad app (leave blank to show rule names without links). The feature is silently disabled if LAUNCH_ENABLED is false or LAUNCH_PROPERTY_ID is absent.",
+    "_comment_launch":         "Adobe Experience Platform Tags (Launch) integration (Roadmap v2-003). Set LAUNCH_ENABLED to true and provide the Tags Property ID to surface Launch rules on dimension detail pages. Requires the Reactor API scope added to your Adobe I/O project. LAUNCHPAD_URL enables deep-links from Meridian to the Launchpad app (leave blank to show rule names without links). The feature is silently disabled if LAUNCH_ENABLED is false or LAUNCH_PROPERTY_ID is absent.",
     "LAUNCH_ENABLED":          false,
     "LAUNCH_PROPERTY_ID":      "<YOUR_LAUNCH_PROPERTY_ID (e.g. PRxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx)>",
     "LAUNCHPAD_URL":           "<YOUR_LAUNCHPAD_URL (e.g. http://localhost:5000, or blank to disable deep links)>",

@@ -13,18 +13,16 @@ from app.services.config_loader import load_clients
 def _build_client_services(client_slug: str, config: dict) -> dict:
     """Instantiate API services for one client config and return them in a dict.
 
-    Creates the following services based on the client's ``API_VERSION`` setting:
+    Creates the following services:
 
-    - ``api_v2``:  ``AdobeAnalyticsV2Service`` (OAuth2, API 2.0) — only when
-                   ``API_VERSION == '2.0'``.  Requires ``CLIENT_ID``,
-                   ``CLIENT_SECRET``, and ``ORGANIZATION_ID`` in the config.
-    - ``api_v14``: ``AdobeAnalyticsService`` (WSSE, API 1.4) — always created
-                   because API 1.4 is still the only source for processing rules,
-                   marketing channel rules, and listvar config (no 2.0 equivalent;
-                   Adobe retires 1.4 in August 2026 — see docs/api-1.4-sunset.md).
+    - ``api_v2``:  ``AdobeAnalyticsV2Service`` (OAuth2, API 2.0).  Requires
+                   ``CLIENT_ID``, ``CLIENT_SECRET``, and ``ORGANIZATION_ID``.
+    - ``api_v14``: ``AdobeAnalyticsService`` (WSSE, API 1.4) — no longer called
+                   at runtime (API 1.4 is decommissioned); removed in phase 3
+                   of docs/api-1.4-removal-plan.md.
     - ``launch``:  ``AdobeLaunchService`` (Reactor API) — only when
-                   ``API_VERSION == '2.0'``, ``LAUNCH_ENABLED`` is truthy,
-                   and ``LAUNCH_PROPERTY_ID`` is provided.  Uses a separate
+                   ``LAUNCH_ENABLED`` is truthy and ``LAUNCH_PROPERTY_ID``
+                   is provided.  Uses a separate
                    ``OAuth2Auth`` instance with the broader Reactor scopes.
     - ``cache``:   ``CacheService`` pointing to a per-client subdirectory so
                    different clients never share cached data.
@@ -37,34 +35,30 @@ def _build_client_services(client_slug: str, config: dict) -> dict:
         Dict with keys ``config``, ``api_v2``, ``api_v14``, ``launch``, ``cache``.
 
     Raises:
-        RuntimeError: If ``API_VERSION == '2.0'`` but required OAuth keys are missing.
+        RuntimeError: If any required OAuth key is missing.
     """
     from app.services.adobe_auth import OAuth2Auth
     from app.services.adobe_analytics_v2 import AdobeAnalyticsV2Service
     from app.services.adobe_analytics import AdobeAnalyticsService
     from app.services.cache import CacheService
 
-    api_version = config.get('API_VERSION', '2.0')
-
-    api_v2 = None
-    if api_version == '2.0':
-        _required_v2_keys = ('CLIENT_ID', 'CLIENT_SECRET', 'ORGANIZATION_ID')
-        _missing = [k for k in _required_v2_keys if not config.get(k)]
-        if _missing:
-            raise RuntimeError(
-                f"Client '{client_slug}' is configured for API 2.0 but is missing "
-                f"required key(s): {', '.join(_missing)}"
-            )
-        auth = OAuth2Auth(
-            client_id=config['CLIENT_ID'],
-            client_secret=config['CLIENT_SECRET'],
-            scopes=config.get('SCOPES'),
+    _required_v2_keys = ('CLIENT_ID', 'CLIENT_SECRET', 'ORGANIZATION_ID')
+    _missing = [k for k in _required_v2_keys if not config.get(k)]
+    if _missing:
+        raise RuntimeError(
+            f"Client '{client_slug}' is missing required API 2.0 key(s): "
+            f"{', '.join(_missing)}"
         )
-        api_v2 = AdobeAnalyticsV2Service(
-            auth_service=auth,
-            client_id=config['CLIENT_ID'],
-            org_id=config['ORGANIZATION_ID'],
-        )
+    auth = OAuth2Auth(
+        client_id=config['CLIENT_ID'],
+        client_secret=config['CLIENT_SECRET'],
+        scopes=config.get('SCOPES'),
+    )
+    api_v2 = AdobeAnalyticsV2Service(
+        auth_service=auth,
+        client_id=config['CLIENT_ID'],
+        org_id=config['ORGANIZATION_ID'],
+    )
 
     api_v14 = AdobeAnalyticsService(
         username=config.get('AW_USERNAME'),
@@ -73,7 +67,7 @@ def _build_client_services(client_slug: str, config: dict) -> dict:
     )
 
     launch = None
-    if config.get('LAUNCH_ENABLED') and config.get('LAUNCH_PROPERTY_ID') and api_version == '2.0':
+    if config.get('LAUNCH_ENABLED') and config.get('LAUNCH_PROPERTY_ID'):
         from app.services.adobe_launch import AdobeLaunchService
         # The Reactor API requires broader scopes than the Analytics API, so
         # Launch gets its own OAuth2Auth instance with the full set of roles.

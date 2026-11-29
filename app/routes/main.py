@@ -81,7 +81,7 @@ def _load_client_context():
     if ctx is None:
         abort(404)
     g.client_config = ctx['config']
-    g.api           = ctx['api_v2'] if ctx['api_v2'] is not None else ctx['api_v14']
+    g.api           = ctx['api_v2']
     g.api_v14       = ctx['api_v14']
     g.launch        = ctx.get('launch')
     g.cache         = ctx['cache']
@@ -140,9 +140,8 @@ def inject_globals():
 
     if suite_name is None:
         suite_name = client_config.get('REPORTSUITE_NAME')
-        api_version = client_config.get('API_VERSION', '2.0')
         api_service = g.get('api')
-        if not suite_name and api_version == '2.0' and api_service is not None:
+        if not suite_name and api_service is not None:
             try:
                 suite_name = api_service.get_report_suite_name(rsid)
             except Exception:
@@ -162,11 +161,6 @@ def inject_globals():
         'config':               client_config,
         'stale_cache_notices':  getattr(g, 'stale_cache_notices', []),
     }
-
-
-def get_api_version() -> str:
-    """Get the configured API version for the current client."""
-    return g.client_config.get('API_VERSION', '2.0')
 
 
 def get_api_service():
@@ -1742,12 +1736,11 @@ def calculated_metric_detail(cm_id: str):
     )
 
     ec_url = None
-    if get_api_version() == '2.0':
-        try:
-            org_alias = g.client_config.get('EXPERIENCE_CLOUD_ORG') or None
-            ec_url = api.get_experience_cloud_url('calculatedMetrics', cm_id, org_alias=org_alias)
-        except Exception:
-            pass
+    try:
+        org_alias = g.client_config.get('EXPERIENCE_CLOUD_ORG') or None
+        ec_url = api.get_experience_cloud_url('calculatedMetrics', cm_id, org_alias=org_alias)
+    except Exception:
+        pass
 
     return render_template(
         'calc_metric_detail.html',
@@ -1827,12 +1820,11 @@ def segment_detail(segment_id: str):
     breakdown = _parse_segment_breakdown(definition)
 
     ec_url = None
-    if get_api_version() == '2.0':
-        try:
-            org_alias = g.client_config.get('EXPERIENCE_CLOUD_ORG') or None
-            ec_url = api.get_experience_cloud_url('segments', segment_id, org_alias=org_alias)
-        except Exception:
-            pass
+    try:
+        org_alias = g.client_config.get('EXPERIENCE_CLOUD_ORG') or None
+        ec_url = api.get_experience_cloud_url('segments', segment_id, org_alias=org_alias)
+    except Exception:
+        pass
 
     return render_template(
         'segment_detail.html',
@@ -2519,7 +2511,7 @@ def api_debug():
         rsid=rsid,
         cache_info=get_cache_info(),
         endpoints_json=json.dumps(endpoints),
-        configured_api_version=get_api_version(),
+        configured_api_version='2.0',
     )
 
 
@@ -2534,8 +2526,6 @@ def api_debug_call():
             svc = get_api_service_v14()
             result = svc._make_request(payload['method'], payload.get('body') or {})
         else:
-            if get_api_version() != '2.0':
-                return jsonify({'success': False, 'error': 'API 2.0 is not configured for this Meridian instance'})
             http_method = payload.get('http_method', 'GET')
             path_template = payload.get('path', '')
             # POST is allowed only for known read-only endpoints.

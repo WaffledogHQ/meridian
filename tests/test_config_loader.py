@@ -6,6 +6,7 @@ Covers:
 - load_clients with valid configs
 - load_clients skips _reserved files
 - load_clients skips files missing required keys
+- API_VERSION is obsolete: missing → 2.0, '1.4' → 2.0 with a warning
 - load_clients raises when no valid configs found
 - load_clients returns alphabetically sorted dict
 """
@@ -93,12 +94,27 @@ class TestLoadClients:
 
     def test_skips_config_missing_required_keys(self, monkeypatch, secrets_dir):
         monkeypatch.setenv("MERIDIAN_SECRETS_DIR", str(secrets_dir))
-        # This config is missing API_VERSION
+        # This config is missing AW_REPORTSUITE_ID
         write_config(secrets_dir, "bad.json", {"APP_TITLE": "Only title"})
         write_config(secrets_dir, "good.json", VALID_CONFIG)
         clients = load_clients()
         assert "bad" not in clients
         assert "good" in clients
+
+    def test_missing_api_version_defaults_to_2_0(self, monkeypatch, secrets_dir):
+        monkeypatch.setenv("MERIDIAN_SECRETS_DIR", str(secrets_dir))
+        config = {k: v for k, v in VALID_CONFIG.items() if k != "API_VERSION"}
+        write_config(secrets_dir, "noversion.json", config)
+        clients = load_clients()
+        assert clients["noversion"]["API_VERSION"] == "2.0"
+
+    def test_api_version_1_4_is_overridden_with_warning(self, monkeypatch, secrets_dir, caplog):
+        monkeypatch.setenv("MERIDIAN_SECRETS_DIR", str(secrets_dir))
+        write_config(secrets_dir, "legacy.json", {**VALID_CONFIG, "API_VERSION": "1.4"})
+        with caplog.at_level("WARNING"):
+            clients = load_clients()
+        assert clients["legacy"]["API_VERSION"] == "2.0"
+        assert "decommissioned" in caplog.text
 
     def test_skips_corrupt_json_file(self, monkeypatch, secrets_dir):
         monkeypatch.setenv("MERIDIAN_SECRETS_DIR", str(secrets_dir))
