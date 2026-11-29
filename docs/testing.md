@@ -10,8 +10,8 @@ Meridian uses **pytest** for automated testing. The suite focuses on the service
 
 | Metric | Value |
 |--------|-------|
-| Total tests | 129 |
-| Test modules | 6 |
+| Total tests | 206 |
+| Test modules | 10 |
 | External dependencies required | None |
 | Network calls made | None |
 
@@ -129,20 +129,6 @@ Tests for `app/services/git_info.py`.
 |-------|----------------|
 | `TestReadGitInfoFile` | Parses `branch` and `commit` from `git_info.txt`; returns `None` values when the file is absent; handles partial files (branch present but no commit line) |
 | `TestGetGitInfo` | Returns dict with `branch`, `commit`, `commit_full` keys; truncates full SHA to 7 characters; falls back to `_read_git_info_file` when subprocess is unavailable; returns all-`None` dict when both sources fail |
-
----
-
-### `tests/test_adobe_analytics.py` — 31 tests
-
-Tests for `app/services/adobe_analytics.py` (`AdobeAnalyticsService`).
-
-| Group | What is tested |
-|-------|----------------|
-| `TestGenerateWsseHeader` | Header starts with `UsernameToken`; contains `Username`, `PasswordDigest`, `Nonce`, `Created` fields; `Nonce` and `PasswordDigest` are valid Base64; each call produces a unique `Nonce` |
-| `TestDecodeRawResponse` | Correctly decodes gzip-compressed bytes; deflate/zlib bytes; plain UTF-8 JSON; string input; returns `{}` for empty bytes, whitespace, and non-JSON text |
-| `TestGetProcessingRules` | Formats single rule; conditions joined with newline; actions joined with newline; else-actions appended after `--- ELSE ---` separator; returns `[]` when response contains a different `rsid`; returns `[]` when response is not a list; rule numbers are sequential |
-| `TestEndpointRotation` | Rotates to the next endpoint after a `Timeout`; raises the last exception after all four endpoints fail |
-| `TestSimpleApiWrappers` | `get_props`, `get_evars`, `get_evar` (by ID, with `variables/` prefix, not found), `get_success_events` extract the correct nested arrays |
 
 ---
 

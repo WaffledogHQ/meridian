@@ -71,13 +71,10 @@ Open `~/secrets/meridian/acme.json` in your editor and fill in the required valu
 {
     "APP_TITLE": "Acme Corp",
     "AW_REPORTSUITE_ID": "acmeprod",
-    "API_VERSION": "2.0",
     "CLIENT_ID": "your-client-id",
     "CLIENT_SECRET": "your-client-secret",
     "ORGANIZATION_ID": "ABC123@AdobeOrg",
-    "SCOPES": "openid, AdobeID, additional_info.projectedProductContext",
-    "AW_USERNAME": "user:acme",
-    "AW_SECRET": "wsse-secret"
+    "SCOPES": "openid, AdobeID, additional_info.projectedProductContext"
 }
 ```
 
@@ -85,7 +82,6 @@ See the [Configuration reference in README.md](../README.md#configuration) for a
 
 > **API credentials:**
 > - **API 2.0 (OAuth2):** `CLIENT_ID`, `CLIENT_SECRET`, `ORGANIZATION_ID` — create a Server-to-Server credential in the [Adobe I/O Console](https://console.adobe.io/) and add the **Adobe Analytics** product profile.
-> - **API 1.4 (WSSE):** `AW_USERNAME`, `AW_SECRET` — found in Adobe Analytics under Admin → User Management → Users → Edit user → Web Services.
 
 ### 3d. Set the environment variable
 
@@ -160,7 +156,7 @@ Restart the app. The new client is available at `http://127.0.0.1:5010/betacorp/
 | `RuntimeError: MERIDIAN_SECRETS_DIR is not set` | Env var missing | Run `export MERIDIAN_SECRETS_DIR=<path>` |
 | `No valid client configs found` | Secrets dir is empty or files have invalid JSON | Check file syntax with `python -m json.tool <file>` |
 | `401 Unauthorized` from API | Wrong credentials | Verify `CLIENT_ID`, `CLIENT_SECRET`, and `ORGANIZATION_ID` in your config |
-| API 1.4 pages show an error banner | Adobe 1.4 API unreachable | Adobe's 1.4 infrastructure is being deprecated; Meridian retries on `api2`–`api4.omniture.com` automatically |
+| Processing rules, channel rules or listvars show an "archived" or "no archived snapshot" banner | Adobe retired API 1.4, the only source for that data | Expected. Meridian shows the last captured copy; an admin can import a newer snapshot from the **Archive** page |
 | Port already in use | Another process on 5010 | Use `PORT=5011 uv run run.py` |
 
 ---

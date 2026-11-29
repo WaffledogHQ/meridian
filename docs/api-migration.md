@@ -1,5 +1,13 @@
 # Adobe Analytics 2.0 API Migration Plan
 
+> **Status: historical.** This was the original plan for moving to API 2.0.
+> The migration is complete: Adobe has retired API 1.4, and Meridian has no
+> 1.4 code, WSSE credentials or rollback path. For the current setup see the
+> [README](../README.md#configuration); for what happened to 1.4-only data see
+> [api-1.4-sunset.md](api-1.4-sunset.md) and
+> [api-1.4-removal-plan.md](api-1.4-removal-plan.md). The config shapes below
+> (`OAUTH2`, `JWT`) are not the format Meridian uses.
+
 ## Executive Summary
 
 This document provides a comprehensive plan for migrating the Meridian application from Adobe Analytics API 1.4 (using WSSE authentication) to Adobe Analytics API 2.0 (using OAuth2/JWT authentication). The migration will enable continued support as Adobe phases out the legacy 1.4 API.
@@ -146,11 +154,6 @@ Update `config.json` to support OAuth2 authentication:
     "SCOPES": [
       "https://ims-na1.adobelogin.com/s/ent_analytics_bulk_ingest_sdk"
     ]
-  },
-  
-  "LEGACY_WSSE": {
-    "USERNAME": "<WSSE USERNAME:ORG NAME>",
-    "SECRET": "<WSSE SECRET>"
   }
 }
 ```
@@ -1064,25 +1067,8 @@ Test against Adobe Analytics sandbox/dev environment:
 
 ### 11.1 Rollback Strategy
 
-If migration encounters blocking issues:
-
-1. **Immediate Rollback**
-   - Feature flag to switch back to 1.4 API
-   - Keep 1.4 code in repository during migration
-   - Separate branch for 2.0 development
-
-2. **Configuration-Based Rollback**
-   ```json
-   {
-     "API_VERSION": "1.4",  // Change to "2.0" when ready
-     ...
-   }
-   ```
-
-3. **Gradual Rollback**
-   - Rollback individual endpoints if needed
-   - Keep working endpoints on 2.0
-   - Fix problematic endpoints
+No longer applicable: API 1.4 has been retired and its client removed, so
+there is nothing to roll back to.
 
 ### 11.2 Rollback Triggers
 

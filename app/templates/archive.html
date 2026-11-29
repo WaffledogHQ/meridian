@@ -11,11 +11,11 @@
 {% endif %}
 
 <div class="alert alert-secondary mb-4" role="alert">
-    Adobe retires Analytics API 1.4 in <strong>August 2026</strong>. The feature
-    areas below have no API 2.0 replacement, so Meridian keeps a long-lived
-    <strong>archive snapshot</strong> of each: while the API still works every
-    successful fetch refreshes the snapshot automatically; after the sunset the
-    pages serve the snapshot, and updates can be imported manually below.
+    Adobe has retired Analytics API 1.4. The feature areas below have no API
+    2.0 replacement, so Meridian can no longer fetch them. Pages show the last
+    copy captured from API 1.4 (the cache while it lasts, then the long-lived
+    <strong>archive snapshot</strong>). To update a snapshot, import a newer
+    export below.
 </div>
 
 <div class="card">
@@ -31,7 +31,6 @@
                     <th>Data As Of</th>
                     <th>Source</th>
                     <th>Rows</th>
-                    <th></th>
                 </tr>
             </thead>
             <tbody>
@@ -52,18 +51,13 @@
                     <td><code>{{ entry.status.as_of[:16] | replace('T', ' ') if entry.status.as_of else 'N/A' }}</code></td>
                     <td>{{ 'Manual import' if entry.status.source == 'manual' else ('API' if entry.status.source == 'api' else 'N/A') }}</td>
                     <td>{{ entry.row_count if entry.row_count is not none else '—' }}</td>
-                    <td>
-                        <form method="POST" action="/{{ client_slug }}/cache/refresh/{{ entry.area }}" style="display:inline">
-                            <button type="submit" class="btn btn-sm btn-outline-secondary" title="Re-fetch from API 1.4 now (also refreshes the archive snapshot)">&#x21ba; Refresh from API</button>
-                        </form>
-                    </td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
         <small class="text-muted">
-            <strong>Fresh</strong>: live cache is current.
-            <strong>Stale</strong>: cache expired but still served while the API is unreachable.
+            <strong>Fresh</strong>: cached copy captured within the cache lifetime.
+            <strong>Stale</strong>: older cached copy, still served because it can't be re-fetched.
             <strong>Frozen</strong>: no cache — pages serve the archive snapshot.
             <strong>Unavailable</strong>: nothing to serve; import a snapshot below.
         </small>

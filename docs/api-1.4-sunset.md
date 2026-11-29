@@ -1,11 +1,12 @@
 # Adobe Analytics API 1.4 Sunset — Migration Guide
 
-Adobe retires the Analytics **API 1.4** (WSSE-authenticated) in **August 2026**.
-Meridian used it for five feature areas. This guide documents what was
-migrated, what is archived, and what admins need to know.
+Adobe has retired the Analytics **API 1.4** (WSSE-authenticated), and Meridian
+no longer contains any 1.4 code. Meridian used it for five feature areas. This
+guide documents what was migrated, what is archived, and what admins need to
+know.
 
-Implemented for work item [#72](https://gitlab.maxisdev.com/mc/meridian/-/work_items/72)
-across MRs !98–!102.
+- Migration: work item [#72](https://gitlab.maxisdev.com/mc/meridian/-/work_items/72), MRs !98–!102.
+- Removal of the 1.4 client: [api-1.4-removal-plan.md](api-1.4-removal-plan.md), MRs !105–!109.
 
 ## Disposition per feature area
 
@@ -29,10 +30,11 @@ Adobe's 2026 update to the 2.0 `/dimensions` endpoint added expansion fields
 description-text fallback (`parse_description_metadata`) covers cached
 payloads that predate the expansion.
 
-**Caveat**: the `enabled` flag is not exposed by API 2.0. The eVar detail page
-backfills it from API 1.4 while that still works; after the sunset the flag
-simply stops displaying for uncached eVars (dimensions listed by 2.0 are
-enabled in practice).
+The expansion also requests `attributionModel`, which gives campaign (Tracking
+Code) its allocation and expiry, plus `allowedForReporting` and `multiValued`.
+
+**`enabled` flag**: API 2.0 doesn't expose it. Every eVar that 2.0 lists is
+treated as enabled.
 
 ### Marketing Channels (API 2.0)
 
@@ -40,36 +42,30 @@ enabled in practice).
 `POST /{companyId}/marketingchannels` with `{"rsidList": [rsid]}` and
 transforms the response to the same snake_case shape as the 1.4 method
 (`channel_id`, `name`, `enabled`, `override_last_touch_channel`, …).
-No template changes were needed. Clients configured for `API_VERSION` 1.4
-keep using the 1.4 method — both services share the signature and shape.
-No additional OAuth scopes were required.
+No template changes were needed, and no additional OAuth scopes were required.
 
 ## How the archive works
 
 For the three areas with no 2.0 replacement, `LegacyArchiveService`
 (`app/services/legacy_archive.py`) keeps a long-lived snapshot:
 
-- Every successful API 1.4 fetch (page view, 24h cache warmer, or manual
-  refresh) also writes an `archive_<area>` cache key with a ~20-year TTL and
-  provenance metadata (`captured_at`, `source`).
-- Page fallback order: fresh cache → live 1.4 fetch → stale cache → archive
-  snapshot → empty listing with a notice. Never an error page.
+- While API 1.4 worked, every successful fetch also wrote an `archive_<area>`
+  cache key with a ~20-year TTL and provenance metadata (`captured_at`,
+  `source`). Meridian no longer fetches these areas.
+- The cache warmer, and clearing one of these keys from the Cache page, copy
+  any remaining cached copy into the snapshot, so data is never lost.
+- Page fallback order: fresh cache → stale cache → archive snapshot → empty
+  listing with a notice. Never an error page.
 - Banners on listing pages show the state: a blue "frozen as of `<date>`"
   banner when serving the archive, a red banner with an import link when
   nothing exists.
 - The Overview page shows per-area freshness badges
   (Fresh / Stale / Frozen / Unavailable).
 
-## Admin: manual refresh (while 1.4 still works)
+## Admin: manual import
 
-Visit `/<client>/archive` (also linked from the Cache page) and use
-**Refresh from API** next to a feature area, or the per-key refresh buttons on
-`/<client>/cache`. Both re-fetch from API 1.4 and refresh the archive
-snapshot.
-
-## Admin: manual import (after the sunset)
-
-If an archive snapshot is missing or outdated after the sunset:
+These areas can no longer be refreshed from Adobe. If an archive snapshot is
+missing or outdated:
 
 1. Obtain the data as a JSON **list of row objects** — the same shape stored
    under the area's key in a cache file (`cache/<client>/<rsid>.json`), e.g.
@@ -82,30 +78,29 @@ If an archive snapshot is missing or outdated after the sunset:
 3. The page confirms the import; listing pages then show the frozen banner
    with "manual import" as the source.
 
-## Configuration after the sunset
+## Configuration
 
-- `AW_USERNAME` / `AW_SECRET` (WSSE credentials) are only used by the 1.4
-  client. Once Adobe shuts the API down they serve no purpose, but leaving
-  them in the client config is harmless — failed 1.4 calls fall back to the
-  archive automatically.
-- No config changes are required for the migrated areas; existing OAuth
-  credentials cover the new 2.0 endpoints.
+- API 2.0 OAuth credentials (`CLIENT_ID`, `CLIENT_SECRET`, `ORGANIZATION_ID`)
+  are required; a client without them fails at startup with a clear error.
+- `AW_USERNAME`, `AW_SECRET` and `API_V14_TIMEOUT` are ignored and can be
+  deleted from client configs.
+- `API_VERSION` is obsolete. Meridian always uses 2.0 and logs a warning if a
+  config sets any other value.
 
 ## Developer notes
 
-- `app/services/adobe_analytics.py` (the 1.4 client) is deprecated — see its
-  module docstring for per-method status. Do not add new callers.
-- Anything that must read 1.4-only data goes through
-  `LegacyArchiveService` / the `get_legacy_data()` route helper, never a bare
-  `get_api_service_v14()` call.
+- The 1.4 client (`app/services/adobe_analytics.py`) and its Swagger spec
+  have been deleted, and the API Debug page lists 2.0 endpoints only.
+- Anything that reads the archived areas goes through
+  `LegacyArchiveService` / the `get_legacy_data()` route helper.
 - Tests: `tests/test_legacy_archive.py`, `tests/test_cache_warmer.py`, and
-  the expansion/marketing-channel cases in `tests/test_adobe_analytics_v2.py`.
+  the expansion/marketing-channel cases in `tests/test_adobe_analytics_v2.py`,
+  and the page text in `tests/test_api14_retired_text.py`.
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Red "no archived snapshot exists" banner | 1.4 unreachable and no snapshot was ever captured | Import manually via `/<client>/archive` |
-| Frozen banner with old date | Serving archive; data hasn't refreshed since `captured_at` | While 1.4 lives: Refresh from API. After: manual import |
-| eVar detail missing `enabled` | API 1.4 gone and no cached `evar_config_<id>` | Expected post-sunset; field is cosmetic |
+| Red "no archived snapshot exists" banner | No snapshot was captured before 1.4 was retired | Import manually via `/<client>/archive` |
+| Frozen banner with old date | Serving the archive; data can't be refreshed from Adobe | Manual import, if a newer export exists |
 | Import rejected | JSON not a list of row dicts, or rows missing required fields | Copy the exact array from a cache file's area key |

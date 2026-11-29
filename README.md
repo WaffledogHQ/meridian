@@ -18,15 +18,15 @@ Converted from [RShiny SDR](https://github.com/Brontojoris/rshiny-sdr) to Python
 - **List Variables** — View ListVar configurations, delimiters, and 30-day trend charts
 - **Segments** — Browse all segments defined in the report suite (API 2.0)
 - **Calculated Metrics** — View all calculated metrics with formula cross-references and 30-day trend charts (API 2.0)
-- **Processing Rules** — Display all processing rules with conditions and actions (API 1.4)
-- **Marketing Channels** — Browse channel definitions and settings (API 1.4)
-- **Channel Rules** — View marketing channel classification rules (API 1.4)
+- **Processing Rules** — Display all processing rules with conditions and actions (archived — see [API 1.4 data](#api-14-data))
+- **Marketing Channels** — Browse channel definitions and settings (API 2.0)
+- **Channel Rules** — View marketing channel classification rules (archived — see [API 1.4 data](#api-14-data))
 - **Detail Views** — Drill into individual dimensions, events, segments, and metrics for full configuration details, including related Processing Rules, Marketing Channel Rules, and Adobe Launch rules
 - **Dimension Notes** — Annotate any dimension or event with plain-English descriptions, technical context, platform availability, and user-managed tags
 - **CSV Export** — Export any configuration table for documentation or audits
 - **Background Pre-Caching** — Configuration data is pre-warmed at startup and refreshed every 24 hours
 - **Cache Management** — View cache status for all data sources; force-refresh individual caches on demand
-- **API Debug** — Interactive browser-based explorer for all Adobe Analytics API 1.4 and 2.0 endpoints; browse, inspect parameters, and send read-only requests proxied securely through the server
+- **API Debug** — Interactive browser-based explorer for all Adobe Analytics API 2.0 endpoints; browse, inspect parameters, and send read-only requests proxied securely through the server
 - **Adobe Launch Integration** — See which Launch (Tags) rules reference each variable, with Action/Condition/Event badges and match-quality indicators to distinguish genuine variable assignments from name-only matches
 
 ---
@@ -103,9 +103,8 @@ Use `config.dist.json` as the template for each file. Files starting with `_` ar
 |-----|-------------|
 | `APP_TITLE` | Name displayed in the header (e.g., "Acme Corp") |
 | `AW_REPORTSUITE_ID` | Your Adobe Analytics report suite ID |
-| `API_VERSION` | Set to `"2.0"` |
 
-### API 2.0 (OAuth2) — Recommended
+### API 2.0 (OAuth2)
 
 | Key | Description |
 |-----|-------------|
@@ -114,14 +113,7 @@ Use `config.dist.json` as the template for each file. Files starting with `_` ar
 | `ORGANIZATION_ID` | Your Adobe Org ID (e.g., `ABC123@AdobeOrg`) |
 | `SCOPES` | OAuth2 scopes (optional, has sensible defaults) |
 
-### API 1.4 (WSSE) — Legacy
-
-| Key | Description |
-|-----|-------------|
-| `AW_USERNAME` | WSSE username (format: `username:company`) |
-| `AW_SECRET` | WSSE shared secret |
-
-> **Note:** Even when using API 2.0, WSSE credentials are still required for certain endpoints not yet migrated to 2.0 (e.g., Processing Rules, Marketing Channels).
+> **Note:** `API_VERSION` and the API 1.4 keys (`AW_USERNAME`, `AW_SECRET`, `API_V14_TIMEOUT`) are obsolete. Existing configs that still contain them keep working: the 1.4 keys are ignored, and any `API_VERSION` other than `"2.0"` logs a warning.
 
 ### Example Client Config (`~/secrets/meridian/acme.json`)
 
@@ -129,14 +121,10 @@ Use `config.dist.json` as the template for each file. Files starting with `_` ar
 {
     "APP_TITLE": "Acme Corp",
     "AW_REPORTSUITE_ID": "acmeprod",
-    "API_VERSION": "2.0",
     "CLIENT_ID": "your-client-id",
     "CLIENT_SECRET": "your-client-secret",
     "ORGANIZATION_ID": "ABC123@AdobeOrg",
     "SCOPES": "openid, AdobeID, additional_info.projectedProductContext",
-    "AW_USERNAME": "user:acme",
-    "AW_SECRET": "wsse-secret",
-    "API_V14_TIMEOUT": 5,
     "LAUNCH_ENABLED": false,
     "LAUNCH_PROPERTY_ID": "",
     "LAUNCHPAD_URL": ""
@@ -149,13 +137,11 @@ Use `config.dist.json` as the template for each file. Files starting with `_` ar
 
 ## Authentication
 
-Meridian uses a **hybrid API approach**:
+Meridian uses the **Adobe Analytics API 2.0 (OAuth2)** for all report suite data. OAuth2 credentials are obtained from the [Adobe I/O Console](https://console.adobe.io/).
 
-- **API 2.0 (OAuth2)** — Primary method for most endpoints (eVars, Props, Events, ListVars, Segments, Calculated Metrics). OAuth2 credentials are obtained from the [Adobe I/O Console](https://console.adobe.io/).
+### API 1.4 data
 
-- **API 1.4 (WSSE)** — Legacy method required for endpoints not yet available in API 2.0 (Processing Rules, Marketing Channels, Channel Rules). WSSE credentials can be obtained from Admin → User Management → Users in Adobe Analytics.
-
-> **Note:** Adobe has announced the deprecation of API 1.4. Meridian automatically retries on alternative API domains (`api2`, `api3`, `api4.omniture.com`) if the primary endpoint is unresponsive.
+Adobe has retired API 1.4, and Meridian no longer calls it. Processing rules, marketing channel rules and list variable settings have no API 2.0 replacement, so those pages show the last copy Meridian captured from API 1.4: the cached copy while it lasts, then a long-lived archive snapshot. An admin can import a newer snapshot from the **Archive** page. See [docs/api-1.4-sunset.md](docs/api-1.4-sunset.md).
 
 ---
 
@@ -190,19 +176,19 @@ meridian/
 │   │   └── auth.py      # Auth routes (login, callback, logout)
 │   ├── services/        # API wrappers and business logic
 │   │   ├── adobe_analytics_v2.py   # API 2.0 client (OAuth2)
-│   │   ├── adobe_analytics.py      # API 1.4 client (WSSE)
 │   │   ├── adobe_auth.py           # OAuth2 token management
 │   │   ├── adobe_launch.py         # Adobe Reactor (Tags) API client
 │   │   ├── cache.py                # JSON file-based caching
 │   │   ├── cache_warmer.py         # Background cache pre-warming (APScheduler)
 │   │   ├── config_loader.py        # Multi-client config loader (MERIDIAN_SECRETS_DIR)
 │   │   ├── git_info.py             # Git branch/commit info for footer
+│   │   ├── legacy_archive.py       # Archive snapshots for retired API 1.4 data
 │   │   └── notes.py                # Dimension annotation storage
 │   ├── static/
 │   │   └── brochure/    # Brochure site assets (CSS, JS, images)
 │   └── templates/       # Jinja2 HTML templates
 ├── assets/              # Project assets (Swagger specs, screenshots)
-│   └── swagger/         # Adobe Analytics API 1.4 and 2.0 Swagger specs
+│   └── swagger/         # Adobe Analytics API 2.0 and Reactor Swagger specs
 ├── cache/               # Cached API responses (git-ignored)
 ├── exports/             # CSV exports directory
 ├── notebooks/           # Jupyter notebooks for API exploration
@@ -251,7 +237,7 @@ All v2.0 features are complete. See [docs/version-2-roadmap.md](docs/version-2-r
 
 ### Planned for v3.0
 
-* [ ] API 1.4 Deprecation Strategy — Adobe is retiring API 1.4 in August 2026; research and implement mitigations
+* [x] API 1.4 Deprecation Strategy — API 1.4 removed; 1.4-only data served from archive snapshots (see [docs/api-1.4-removal-plan.md](docs/api-1.4-removal-plan.md))
 * [ ] Unit & Integration Tests — establish a testing foundation with pytest
 * [ ] Report Suite Selection — allow users to select a report suite in Settings
 * [ ] User OAuth login — per-user Adobe IMS login (config scaffolding in place)

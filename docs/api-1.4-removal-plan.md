@@ -1,5 +1,8 @@
 # API 1.4 Removal Plan
 
+> **Status: complete.** All four phases have shipped (see "Outcome" at the
+> end). Meridian no longer contains any API 1.4 code.
+
 Adobe has fully decommissioned Analytics API 1.4: `api*.omniture.com` no longer
 responds. Meridian still builds a 1.4 client for every Adobe client and calls it
 from several pages. Each call now waits until it times out. This plan removes
@@ -57,8 +60,10 @@ expiry for the first time.
    expansion" below).
 5. Cache warmer: remove the 1.4 `fetch_map` entries. The 2.0 map already
    includes `marketing_channels`.
-6. Tests: change the route tests that mock `api_v14` so they assert that 1.4 is
-   never called.
+6. Tests: cover the cache warmer and archive without 1.4. (Correction: this
+   step originally said to change "the route tests that mock `api_v14`", but
+   no route tests existed. Phase 1 rewrote `tests/test_cache_warmer.py` and
+   added no-fetch cases to `tests/test_legacy_archive.py` instead.)
 
 ### Phase 2: Remove support for clients that use only 1.4
 
@@ -192,3 +197,18 @@ add them through `LegacyArchiveService`'s live-fetch slot, which already exists.
 1. A client config that still says `API_VERSION: "1.4"`: warn and use 2.0.
 2. `enabled`: an eVar listed by 2.0 is enabled.
 3. `attributionModel` parsing (including campaign expiry) ships in Phase 1.
+
+## Outcome
+
+| Phase | MR | What shipped |
+|---|---|---|
+| Plan | !105 | This document |
+| 1 | !106 | No runtime 1.4 calls; `attributionModel`, `allowedForReporting` and `multiValued` parsed from `/dimensions`; startup went from about 90 s to about 1 s |
+| 2 | !107 | API 2.0 is the only option; `API_VERSION` other than 2.0 logs a warning; missing OAuth keys fail at startup |
+| 3 | !108 | 1.4 client, its tests and its Swagger spec deleted; API Debug lists 2.0 only |
+| 4 | !109 | User-facing text says the data is archived, not that a service is down; the error page names the service that failed (#86); related-rules panels fall back to the archive; docs updated |
+
+Phase 4 also found that #86 had been closed without the fix: `_api_error.html`
+still said "API 1.4 Unavailable" for every failure. The error page now takes
+its label from the failed request's host (Analytics 2.0, Launch/Reactor, or
+IMS sign-in).

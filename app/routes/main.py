@@ -22,8 +22,9 @@ need to reference the client slug directly — they always read from ``g``.
 Error handling
 --------------
 Unhandled ``requests`` exceptions (e.g. timeouts or connection errors from
-any outbound HTTP call — API 2.0, API 1.4, or Reactor/Launch) are caught by
-``handle_api14_error`` and rendered as a friendly error page.  Debug mode
+any outbound HTTP call — API 2.0, Reactor/Launch, or Adobe IMS sign-in) are
+caught by ``handle_api_error`` and rendered as a friendly error page that names
+the service that failed.  Debug mode
 includes a full Python traceback; production omits it.
 """
 import csv
@@ -36,6 +37,7 @@ import traceback as _traceback
 from typing import Any
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 from flask import Blueprint, render_template, current_app, Response, request, jsonify, redirect, abort, make_response, g, url_for
 
 import requests
@@ -85,6 +87,29 @@ def _load_client_context():
     g.cache         = ctx['cache']
 
 
+# Outbound hosts → the service name shown on the error page.
+_API_ERROR_LABELS = {
+    'analytics.adobe.io': 'Adobe Analytics API 2.0',
+    'reactor.adobe.io':   'Adobe Launch (Reactor) API',
+    'adobelogin.com':     'Adobe IMS sign-in',
+}
+
+
+def _failed_service_label(exc: Exception) -> str:
+    """Name the Adobe service whose request raised ``exc``.
+
+    ``requests`` exceptions carry the request that failed (``exc.request``),
+    so the label comes from its URL host. Anything unrecognised gets the
+    generic "Adobe API".
+    """
+    url = getattr(getattr(exc, 'request', None), 'url', None) or ''
+    host = urlparse(url).hostname or ''
+    for suffix, label in _API_ERROR_LABELS.items():
+        if host == suffix or host.endswith('.' + suffix):
+            return label
+    return 'Adobe API'
+
+
 def _render_api_error(exc: Exception, status: int = 503):
     """Render the API error page.
 
@@ -103,6 +128,7 @@ def _render_api_error(exc: Exception, status: int = 503):
         cache_info=None,
         active_tab=None,
         dimension_id=None,
+        api_label=_failed_service_label(exc),
         error_type=type(exc).__name__,
         error_message=str(exc),
         traceback_text=tb_text,
@@ -206,6 +232,7 @@ def get_cached_data(key: str, fetch_func, ttl_hours: float = None, fallback_stal
         ttl_hours: Optional TTL override (default uses CacheService default)
         fallback_stale: If True, serve expired cached data when the API call
                         fails, and record a stale notice on g.stale_cache_notices.
+                        Each notice is a complete sentence ready to display.
     """
     kwargs = {}
     if ttl_hours is not None:
@@ -221,6 +248,7 @@ def get_cached_data(key: str, fetch_func, ttl_hours: float = None, fallback_stal
         stale_value, age = g.cache.get_stale(get_rsid(), key)
         if stale_value is not None:
             notice = format_stale_age(age) if age is not None else "Data may be out of date"
+            notice += ". The API was unavailable — showing the last cached data."
             if not hasattr(g, 'stale_cache_notices'):
                 g.stale_cache_notices = []
             g.stale_cache_notices.append(notice)
@@ -229,7 +257,8 @@ def get_cached_data(key: str, fetch_func, ttl_hours: float = None, fallback_stal
 
 
 def get_legacy_data(area: str) -> tuple[list, dict]:
-    """Get archived API 1.4 data (processing rules, channel rules, listvars).
+    """Get archived data for areas API 2.0 doesn't cover (processing rules,
+    channel rules, listvars). Adobe has retired API 1.4, their only source.
 
     Thin wrapper around ``LegacyArchiveService.get_with_archive`` — all the
     fallback logic lives in the service. This helper only builds the
@@ -250,6 +279,8 @@ def get_legacy_data(area: str) -> tuple[list, dict]:
     if status['state'] == 'stale':
         age = status.get('age')
         notice = format_stale_age(age) if age is not None else "Data may be out of date"
+        notice += (". Adobe has retired Analytics API 1.4, the only source for this "
+                   "data, so this is the last copy Meridian captured.")
         if not hasattr(g, 'stale_cache_notices'):
             g.stale_cache_notices = []
         g.stale_cache_notices.append(notice)
@@ -1466,10 +1497,10 @@ def event_detail(event_id: str):
 
 @main_bp.route('/<client>/listvars')
 def listvars():
-    """Display list variables (API 1.4 config — served from archive after the sunset)"""
+    """Display list variables (archived — no API 2.0 source)"""
     # ListVar config fields (delimiter, max values) are NOT available in
-    # API 2.0. After Adobe retires 1.4 (August 2026) this page serves the
-    # long-lived archive snapshot.
+    # API 2.0, and API 1.4 is retired, so this page serves the last cached
+    # copy or the long-lived archive snapshot.
     rsid = get_rsid()
 
     raw_data, archive_status = get_legacy_data('listvars')
@@ -1481,7 +1512,7 @@ def listvars():
 
 @main_bp.route('/<client>/listvars/export')
 def listvars_export():
-    """Export list variables as CSV (API 1.4 only — archive fallback)"""
+    """Export list variables as CSV (archived — no API 2.0 source)"""
     rsid = get_rsid()
 
     raw_data, _archive_status = get_legacy_data('listvars')
@@ -1515,7 +1546,7 @@ def listvar_detail(listvar_name: str):
     trend_data = g.cache.get(rsid, f'listvar_trend_{listvar_num}')
 
     # Resolve the listvar config through the archive-aware helper so this
-    # detail page also survives the API 1.4 sunset. Done outside the thread
+    # detail page can fall back to the archive snapshot. Done outside the thread
     # pool below because it needs the Flask request context (g).
     if listvar is None:
         all_listvars, _archive_status = get_legacy_data('listvars')
@@ -1568,9 +1599,9 @@ def listvar_detail(listvar_name: str):
 
 @main_bp.route('/<client>/processing-rules')
 def processing_rules():
-    """Display processing rules (API 1.4 only — served from archive after the sunset)"""
-    # Processing rules are NOT available in API 2.0. After Adobe retires 1.4
-    # (August 2026) this page serves the long-lived archive snapshot.
+    """Display processing rules (archived — no API 2.0 source)"""
+    # Processing rules are NOT available in API 2.0, and API 1.4 is retired,
+    # so this page serves the last cached copy or the archive snapshot.
     rsid = get_rsid()
 
     raw_data, archive_status = get_legacy_data('processing_rules')
@@ -1591,7 +1622,7 @@ def processing_rules():
 
 @main_bp.route('/<client>/processing-rules/export')
 def processing_rules_export():
-    """Export processing rules as CSV (API 1.4 only — archive fallback)"""
+    """Export processing rules as CSV (archived — no API 2.0 source)"""
     rsid = get_rsid()
 
     raw_data, _archive_status = get_legacy_data('processing_rules')
@@ -1602,9 +1633,7 @@ def processing_rules_export():
 
 @main_bp.route('/<client>/marketing-channels')
 def marketing_channels():
-    """Display marketing channels (API 2.0, falls back to 1.4 for legacy clients)"""
-    # Both services expose get_marketing_channels() with the same output
-    # shape, so 1.4-only clients keep working via g.api.
+    """Display marketing channels (API 2.0)"""
     api = get_api_service()
     rsid = get_rsid()
 
@@ -1616,7 +1645,7 @@ def marketing_channels():
 
 @main_bp.route('/<client>/marketing-channels/export')
 def marketing_channels_export():
-    """Export marketing channels as CSV (API 2.0, falls back to 1.4 for legacy clients)"""
+    """Export marketing channels as CSV (API 2.0)"""
     api = get_api_service()
     rsid = get_rsid()
 
@@ -1628,9 +1657,9 @@ def marketing_channels_export():
 
 @main_bp.route('/<client>/channel-rules')
 def channel_rules():
-    """Display marketing channel rules (API 1.4 only — served from archive after the sunset)"""
-    # Channel rules are NOT available in API 2.0. After Adobe retires 1.4
-    # (August 2026) this page serves the long-lived archive snapshot.
+    """Display marketing channel rules (archived — no API 2.0 source)"""
+    # Channel rules are NOT available in API 2.0, and API 1.4 is retired,
+    # so this page serves the last cached copy or the archive snapshot.
     rsid = get_rsid()
 
     raw_data, archive_status = get_legacy_data('channel_rules')
@@ -1646,7 +1675,7 @@ def channel_rules():
 
 @main_bp.route('/<client>/channel-rules/export')
 def channel_rules_export():
-    """Export channel rules as CSV (API 1.4 only — archive fallback)"""
+    """Export channel rules as CSV (archived — no API 2.0 source)"""
     rsid = get_rsid()
 
     raw_data, _archive_status = get_legacy_data('channel_rules')
@@ -1914,6 +1943,7 @@ def cache_view():
         rsid=rsid,
         active_tab='cache',
         launch_info=launch_info,
+        archived_keys=ARCHIVED_AREAS,
     )
 
 
@@ -1929,6 +1959,7 @@ def cache_clear():
         cache_info=get_cache_info(),
         rsid=rsid,
         active_tab='cache',
+        archived_keys=ARCHIVED_AREAS,
         message='Cache cleared successfully'
     )
 
@@ -2001,7 +2032,7 @@ def _render_archive_page(message=None, message_ok=True):
 def archive_view():
     """Display archive status for API-1.4-derived data and the import form.
 
-    Adobe retires API 1.4 in August 2026. This page shows, per feature area,
+    Adobe has retired API 1.4, the only source for these areas. This page shows, per feature area,
     whether the data is fresh, stale, served from the archive snapshot, or
     unavailable — and lets an admin import a snapshot manually.
     """
@@ -2141,9 +2172,8 @@ def api_related_rules(dimension_type: str, dimension_id: str):
     if '.' in dimension_id:
         return '', 204
 
-    rsid = get_rsid()
-    _cached_rules_raw = g.cache.get(rsid, 'processing_rules')
-    processing_rules_cached = _cached_rules_raw is not None
+    _cached_rules_raw, _status = LegacyArchiveService(g.cache, get_rsid()).get_with_archive('processing_rules')
+    processing_rules_cached = _status['state'] != 'unavailable'
 
     if dimension_type == 'listvar':
         # Search for both 'list1' (Adobe internal) and 'listvar1' (API 2.0 ID)
@@ -2262,9 +2292,8 @@ def api_related_channel_rules(dimension_type: str, dimension_id: str):
     if '.' in dimension_id:
         return '', 204
 
-    rsid = get_rsid()
-    _cached_rules_raw = g.cache.get(rsid, 'channel_rules')
-    channel_rules_cached = _cached_rules_raw is not None
+    _cached_rules_raw, _status = LegacyArchiveService(g.cache, get_rsid()).get_with_archive('channel_rules')
+    channel_rules_cached = _status['state'] != 'unavailable'
 
     if dimension_type == 'listvar':
         related_rules = find_related_channel_rules(

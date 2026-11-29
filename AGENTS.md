@@ -5,12 +5,11 @@
 
 ## 2. Architecture & Tech Stack
 - **Framework**: Flask (`app/routes/`, `app/templates/`).
-- **Data Source**: Hybrid Adobe Analytics APIs.
-  - **API 2.0 (default)** via OAuth2 (`adobe_auth.py`, `adobe_analytics_v2.py`)
-  - **API 1.4 (legacy)** via WSSE (`adobe_analytics.py`) for endpoints still unavailable in 2.0 (for example processing rules).
+- **Data Source**: Adobe Analytics API 2.0 via OAuth2 (`adobe_auth.py`, `adobe_analytics_v2.py`).
+  - API 1.4 has been retired and removed. Data that only 1.4 provided (processing rules, channel rules, listvar settings) is served from cache and archive snapshots (`legacy_archive.py`).
 - **Service Layer**:
   - `app/services/adobe_analytics_v2.py`: OAuth2-backed Analytics 2.0 client.
-  - `app/services/adobe_analytics.py`: Legacy 1.4 client. **Manually constructs X-WSSE header**.
+  - `app/services/legacy_archive.py`: Cache + archive snapshot fallback for retired 1.4-only data.
   - `app/services/adobe_auth.py`: OAuth2 token acquisition and caching.
   - `app/services/cache.py`: JSON file-based caching (hourly expiry).
 - **Frontend**: Server-side rendered Jinja2 templates.
@@ -31,17 +30,16 @@
 - **Docker**: `docker compose up -d --build`.
 - **Config**: Per-client JSON files in `secrets/` (e.g. `secrets/maxis.json`). This directory is git-ignored. Set `MERIDIAN_SECRETS_DIR=$(pwd)/secrets` before running.
   - Always required: `APP_TITLE`, `AW_REPORTSUITE_ID`.
-  - API 2.0 required: `API_VERSION=2.0`, `CLIENT_ID`, `CLIENT_SECRET`, `ORGANIZATION_ID` (and optional `SCOPES`).
-  - API 1.4 required: `AW_USERNAME`, `AW_SECRET`.
-  - Note: Even with `API_VERSION=2.0`, WSSE credentials are still needed for legacy 1.4-only routes.
+  - API 2.0 required: `CLIENT_ID`, `CLIENT_SECRET`, `ORGANIZATION_ID` (and optional `SCOPES`).
+  - Obsolete: `API_VERSION` (always 2.0; other values log a warning) and the 1.4 keys `AW_USERNAME`, `AW_SECRET`, `API_V14_TIMEOUT` (ignored).
 
 ## 5. Coding & Implementation Guidelines
 - **API Requests**:
   - **Always** wrap calls with cache: `cache.get_or_set(rsid, key, fetch_function)`.
   - Use `AdobeAnalyticsV2Service` by default for 2.0-supported resources (this now includes marketing channels and eVar config via dimension expansions).
-  - **1.4-only resources** (processing rules, channel rules, listvars) must go through `LegacyArchiveService` / the `get_legacy_data()` route helper — never a bare `get_api_service_v14()` call. Adobe retires API 1.4 in August 2026; the archive keeps those pages alive (see `docs/api-1.4-sunset.md`).
+  - **Archived resources** (processing rules, channel rules, listvars) have no API source any more; read them through `LegacyArchiveService` / the `get_legacy_data()` route helper (see `docs/api-1.4-sunset.md`).
 - **New Features**:
-  1. Add Service method in the correct service (`adobe_analytics_v2.py` or `adobe_analytics.py`).
+  1. Add Service method in the correct service (`adobe_analytics_v2.py` or `adobe_launch.py`).
   2. Add Route (`app/routes/main.py`) with Caching.
   3. Add Template (`app/templates/`).
 - **Jupyter Notebooks**:
@@ -92,8 +90,7 @@ After completing a feature implementation, or whenever the user needs to review 
 - `app/routes/main.py`: Core application logic and routes.
 - `app/routes/auth.py`: Authentication routes (login, callback, logout) for per-user OAuth.
 - `app/services/adobe_analytics_v2.py`: API 2.0 wrapper.
-- `app/services/adobe_analytics.py`: API 1.4 wrapper (deprecated — sunset August 2026).
-- `app/services/legacy_archive.py`: Archive snapshots + fallback for 1.4-only data.
+- `app/services/legacy_archive.py`: Archive snapshots + fallback for retired 1.4-only data.
 - `app/services/adobe_auth.py`: OAuth2 token management.
 - `app/services/adobe_launch.py`: Adobe Experience Platform Tags (Reactor) API client for Launch integration.
 - `app/services/cache.py`: JSON file-based caching with per-key TTL.

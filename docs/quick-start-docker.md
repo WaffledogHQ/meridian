@@ -53,13 +53,10 @@ Open `secrets/acme.json` and replace every placeholder:
 {
     "APP_TITLE": "Acme Corp",
     "AW_REPORTSUITE_ID": "acmeprod",
-    "API_VERSION": "2.0",
     "CLIENT_ID": "your-client-id",
     "CLIENT_SECRET": "your-client-secret",
     "ORGANIZATION_ID": "ABC123@AdobeOrg",
-    "SCOPES": "openid, AdobeID, additional_info.projectedProductContext",
-    "AW_USERNAME": "user:acme",
-    "AW_SECRET": "wsse-secret"
+    "SCOPES": "openid, AdobeID, additional_info.projectedProductContext"
 }
 ```
 
@@ -212,7 +209,7 @@ Docker's layer cache means only changed layers are rebuilt — usually just the 
 | `No valid client configs found` | `secrets/` directory is empty or files have invalid JSON | Validate with `python -m json.tool secrets/acme.json` |
 | Port 5010 already in use | Another process on the host | Change the host port: `"5011:5010"` in `docker-compose.yml` |
 | Exports not saving | `exports/` not writable | Ensure `./exports:/app/exports:rw` in `docker-compose.yml` |
-| API 1.4 pages show an error | Adobe 1.4 API unreachable | Adobe's 1.4 infrastructure is being deprecated; Meridian retries automatically |
+| Processing rules, channel rules or listvars show an "archived" or "no archived snapshot" banner | Adobe retired API 1.4, the only source for that data | Expected. Meridian shows the last captured copy; an admin can import a newer snapshot from the **Archive** page |
 
 ---
 
