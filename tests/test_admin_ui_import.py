@@ -109,7 +109,7 @@ class TestParseProcessingRules:
     def test_template_rules_are_skipped(self, proc_page, rows):
         assert "Video Reporting Processing Rule" not in rows
         numbers = [row["ruleNum"] for row in parse_processing_rules(proc_page)]
-        assert numbers == list(range(1, 8))
+        assert numbers == list(range(1, 9))
 
     def test_top_level_not_isset(self, rows):
         row = rows["Set pageName in eVar20"]
@@ -153,9 +153,17 @@ class TestParseProcessingRules:
 
     def test_not_equals(self, rows):
         assert rows["Not a test page"]["actions"] == (
-            "if prop2 does not equal any of (test), then overwrite value of prop3 "
+            "if prop2 notequals any of (test), then overwrite value of prop3 "
             "with url_part.page_url.path"
         )
+
+    def test_negated_operators_keep_the_not(self, rows):
+        row = rows["Not checkout"]
+        assert row["rules"].splitlines() == [
+            "if pagename notstartswith 'checkout'",
+            "if page_url notcontains any of (preview, staging)",
+        ]
+        assert row["matchOn"] == "All"
 
     def test_unconditional_action(self, rows):
         row = rows["Capture User Agent"]
@@ -197,6 +205,8 @@ class TestParseChannelRules:
             "external_referring_root_domain",
             "external_referring_domain",
             "is_first_page_of_visit",
+            "external_referring_url",
+            "referring_url",
         ]
         # Channel values keep the plain name.
         assert rows[1]["channel_value"]["type"] == "referring_domain"
@@ -236,7 +246,7 @@ class TestImportAdminPage:
         ok, message = archive.import_admin_page("processing_rules", proc_page)
 
         assert ok is True, message
-        assert "7 rows" in message
+        assert "8 rows" in message
         snapshot = archive.get_snapshot("processing_rules")
         assert snapshot["source"] == "admin-ui"
         assert snapshot["data"][0]["title"] == "Set pageName in eVar20"
@@ -316,7 +326,7 @@ class TestArchiveImportRoute:
 
         assert resp.status_code == 200
         body = resp.get_data(as_text=True)
-        assert "Imported 7 rows" in body
+        assert "Imported 8 rows" in body
         assert "Admin UI page" in body
 
         listing = client.get("/acme/processing-rules").get_data(as_text=True)

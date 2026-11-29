@@ -35,14 +35,6 @@ _RULES_XML_RE = re.compile(r'<\?xml[^>]*\?>\s*<rules>.*?</rules>', re.S)
 _RSID_INPUT_RE = re.compile(r'<input\b[^>]*\bid="selected_rsid"[^>]*>')
 _VALUE_ATTR_RE = re.compile(r'\bvalue="([^"]*)"')
 
-# Hit attribute types whose API 1.4 name differs from the snake_case of the
-# admin UI name. Channel *values* keep the plain name (ReferringDomain ->
-# referring_domain), so these apply to hit attributes only.
-_HIT_ATTRIBUTE_ALIASES = {
-    'ReferringDomain': 'external_referring_domain',
-    'ReferringRootDomain': 'external_referring_root_domain',
-}
-
 
 def detect_page(html: str) -> str | None:
     """Return which area a page holds ('processing_rules' / 'channel_rules'), or None.
@@ -138,8 +130,13 @@ def parse_channel_rules(html: str) -> list[dict]:
 
 def _channel_rule(rule: dict) -> dict:
     attribute = rule['hit_attribute']
-    attribute_type = (_HIT_ATTRIBUTE_ALIASES.get(attribute['type'])
-                      or _snake(attribute['type']))
+    attribute_type = _snake(attribute['type'])
+    # Referrer hit attributes flagged {"override": {"type": true}} (the
+    # external referrer, e.g. ReferringDomain, ReferringURL) were named
+    # 'external_...' by API 1.4. Without the flag the plain name is kept
+    # (ReferringURL -> referring_url), as it is for channel values.
+    if (attribute.get('override') or {}).get('type'):
+        attribute_type = f'external_{attribute_type}'
     return {
         'rule_id': int(rule['rule_id']),
         'hit_attribute': {
@@ -213,20 +210,22 @@ def _operand(el: ET.Element) -> str:
 
 
 def _predicate(p: ET.Element, quote_single: bool) -> str:
-    if p.tag == 'not':
-        inner = p[0]
-        if inner.tag == 'isset':
-            return f"{_operand(inner.find('source')[0])} isnotset"
-        return _predicate(inner, quote_single).replace(' equals ', ' does not equal ', 1)
+    # A negated test is wrapped in <not>. API 1.4 wrote the negation as one
+    # word ("isnotset"), so the others follow suit: "notequals",
+    # "notstartswith", "notcontains", "notendswith".
+    negate = p.tag == 'not'
+    if negate:
+        p = p[0]
     source = _operand(p.find('source')[0])
     if p.tag == 'isset':
-        return f"{source} isset"
+        return f"{source} {'isnotset' if negate else 'isset'}"
+    operator = f"not{p.tag}" if negate else p.tag
     values = [v.text or '' for v in p.find('anyof').findall('value')]
     # API 1.4 quoted a single value in top-level conditions but listed
     # values as "any of (...)" everywhere else.
     if len(values) == 1 and quote_single:
-        return f"{source} {p.tag} '{values[0]}'"
-    return f"{source} {p.tag} any of ({', '.join(values)})"
+        return f"{source} {operator} '{values[0]}'"
+    return f"{source} {operator} any of ({', '.join(values)})"
 
 
 def _condition(condition: ET.Element, quote_single: bool) -> tuple[list[str], str]:
