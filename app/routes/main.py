@@ -1321,14 +1321,20 @@ def evar_detail(evar_id: str):
         return api.get_dimension(rsid, dimension_id)
 
     def fetch_top_items():
-        return api.get_top_items(rsid, dimension_id, metric="occurrences", limit=10, days=30)
+        # Rank by the eVar's own instances metric, which only counts hits that
+        # set the eVar. 'occurrences' counts every hit, so it puts
+        # "Unspecified" at the top of the list.
+        var_name = dimension_id.split('/')[-1]  # e.g. "evar3"
+        return api.get_top_items(rsid, dimension_id, metric=f"{var_name}instances", limit=10, days=30)
 
     def fetch_trend():
         return api.get_dimension_trend(rsid, dimension_id, metric="occurrences", days=30)
 
     # Quick Win #2: Check cache first, then parallelize needed API calls
+    # (The top-items key is 'evar_top_instances_' so entries cached under the
+    # old 'evar_top_' key, ranked by occurrences, are never served again.)
     dimension = g.cache.get(rsid, f'evar_detail_{display_id}')
-    top_items = g.cache.get(rsid, f'evar_top_{display_id}')
+    top_items = g.cache.get(rsid, f'evar_top_instances_{display_id}')
     trend_data = g.cache.get(rsid, f'evar_trend_{display_id}')
 
     tasks = {}
@@ -1360,7 +1366,7 @@ def evar_detail(evar_id: str):
                     g.cache.set(rsid, f'evar_detail_{display_id}', value)
                     dimension = value
                 elif key == 'top_items':
-                    g.cache.set(rsid, f'evar_top_{display_id}', value)
+                    g.cache.set(rsid, f'evar_top_instances_{display_id}', value)
                     top_items = value
                 elif key == 'trend_data':
                     g.cache.set(rsid, f'evar_trend_{display_id}', value)
