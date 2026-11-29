@@ -433,7 +433,7 @@ class TestArchiveImportRoute:
 
         listing = client.get("/acme/processing-rules").get_data(as_text=True)
         assert "Set pageName in eVar20" in listing
-        assert "imported from the admin UI" in listing
+        assert "(admin UI import)" in listing
 
     def test_upload_imports_channel_rules(self, client, channel_page):
         resp = self._upload(client, "channel_rules", channel_page)
@@ -501,3 +501,33 @@ class TestArchiveImportRoute:
         assert 'id="page-drop"' in body
         assert "webkitdirectory" in body
         assert 'name="page_file"' in body and "multiple" in body
+
+
+class TestArchiveNote:
+    """The archive date is a small note in the table toolbar, not a banner."""
+
+    def test_archived_listing_has_toolbar_note_and_no_banner(self, client, cache):
+        LegacyArchiveService(cache, RSID).save_snapshot(
+            'processing_rules', [{'title': 'S', 'rules': 'r', 'actions': 'a'}],
+            source='admin-ui', captured_at='2026-11-29T11:48:00')
+
+        body = client.get('/acme/processing-rules').get_data(as_text=True)
+
+        assert 'id="archive-note"' in body
+        assert 'Archived 2026-11-29 11:48' in body
+        assert '(admin UI import)' in body
+        assert '<a href="/acme/archive">Archive</a>' in body
+        assert 'dt-archive-slot' in body
+        assert 'Showing an archived snapshot' not in body
+
+    def test_missing_archive_keeps_the_red_banner(self, client):
+        body = client.get('/acme/processing-rules').get_data(as_text=True)
+
+        assert 'no\n        archived snapshot exists yet' in body
+        assert 'id="archive-note"' not in body
+
+    def test_cog_menu_links_to_archive(self, client):
+        body = client.get('/acme/processing-rules').get_data(as_text=True)
+        menu = body.split('id="gearMenu"', 1)[1].split('</div>', 1)[0]
+
+        assert 'href="/acme/archive">Archive</a>' in menu
