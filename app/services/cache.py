@@ -39,8 +39,17 @@ def _write_json_atomic(path: Path, data: Any, **dump_kwargs) -> None:
     one, never a half-written file. Writing in place with open(path, 'w')
     empties the file first, and a reader in that window got invalid JSON (#103).
     """
+    # mkstemp() creates the file as 0600. Keep the mode of the file being
+    # replaced (or the 0644 that open(path, 'w') gave under the usual umask),
+    # so other users, e.g. on the host side of the Docker bind mount, can
+    # still read the cache.
+    try:
+        mode = path.stat().st_mode & 0o777
+    except OSError:
+        mode = 0o644
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix='.tmp')
     try:
+        os.fchmod(fd, mode)
         with os.fdopen(fd, 'w') as f:
             json.dump(data, f, **dump_kwargs)
             f.flush()
@@ -97,9 +106,10 @@ class CacheService:
     def _load_for_update(self, cache_path: Path) -> dict:
         """Load a cache file that is about to be changed and written back.
 
-        Call with the file's lock held. A missing file is an empty cache.
+        Call with the file's lock held. Used for both the cache file and its
+        ``_meta.json``. A missing file is an empty cache.
 
-        A file that isn't valid JSON is renamed to ``<name>.json.corrupt-<time>``
+        A file that isn't a valid JSON object is renamed to ``<name>.json.corrupt-<time>``
         and treated as empty, so the cache keeps working and the old contents
         can still be recovered by hand. Before #103 it was overwritten, which
         lost every other key, including archived data API 1.4 can no longer
@@ -113,18 +123,26 @@ class CacheService:
             return {}
         try:
             with open(cache_path, 'r') as f:
-                return json.load(f)
-        except json.JSONDecodeError:
-            stamp = datetime.now().strftime('%Y%m%dT%H%M%S')
-            backup = cache_path.with_name(f"{cache_path.name}.corrupt-{stamp}")
-            os.replace(cache_path, backup)
-            logger.error(
-                "Cache file '%s' is not valid JSON; moved it to '%s' and started "
-                "an empty cache", cache_path, backup.name,
-            )
-            return {}
+                data = json.load(f)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            data = None
         except OSError as exc:
             raise _UnreadableCacheFile(str(exc)) from exc
+
+        if isinstance(data, dict):
+            return data
+
+        # Not valid JSON, or valid JSON that isn't an object (e.g. ``null``).
+        # Microseconds keep a second bad file in the same second from
+        # replacing the first backup.
+        stamp = datetime.now().strftime('%Y%m%dT%H%M%S%f')
+        backup = cache_path.with_name(f"{cache_path.name}.corrupt-{stamp}")
+        os.replace(cache_path, backup)
+        logger.error(
+            "Cache file '%s' is not a valid JSON object; moved it to '%s' and "
+            "started an empty file", cache_path, backup.name,
+        )
+        return {}
 
     def get(self, cache_name: str, key: str) -> Any | None:
         """
@@ -147,9 +165,14 @@ class CacheService:
         except (json.JSONDecodeError, IOError):
             return None
 
-    def set(self, cache_name: str, key: str, value: Any, ttl_hours: float = DEFAULT_TTL_HOURS) -> None:
+    def set(self, cache_name: str, key: str, value: Any, ttl_hours: float = DEFAULT_TTL_HOURS) -> bool:
         """
         Set a value in the cache with a per-key TTL.
+
+        Returns:
+            True if the value was written. False if the cache file exists but
+            can't be read, so the value was not cached (see the log). Callers
+            that must not lose the value, such as archive imports, check this.
         """
         cache_path = self._get_cache_path(cache_name)
 
@@ -160,13 +183,20 @@ class CacheService:
                 # Not caching this value is better than writing over a file
                 # that may hold data nobody can fetch again.
                 logger.error("Not caching '%s': can't read '%s' (%s)", key, cache_path, exc)
-                return
+                return False
 
             cache_data[key] = value
             _write_json_atomic(cache_path, cache_data, indent=2, default=str)
 
-            # Update per-key metadata
-            metadata = self._load_metadata(cache_name)
+            # Update per-key metadata. A corrupt metadata file is kept aside
+            # rather than silently replaced, as for the cache file.
+            meta_path = self._get_metadata_path(cache_name)
+            try:
+                metadata = self._load_for_update(meta_path)
+            except _UnreadableCacheFile as exc:
+                logger.error("Not updating metadata for '%s': can't read '%s' (%s)",
+                             key, meta_path, exc)
+                return True
             metadata['cache_name'] = cache_name
             if 'keys' not in metadata:
                 metadata['keys'] = {}
@@ -177,6 +207,7 @@ class CacheService:
             # Keep a top-level 'created' for backwards compatibility (most recent write)
             metadata['created'] = datetime.now().isoformat()
             self._save_metadata(cache_name, metadata)
+            return True
 
     def _is_key_expired(self, cache_name: str, key: str) -> bool:
         """Check if a specific cache key is expired based on its per-key TTL"""
@@ -317,10 +348,8 @@ class CacheService:
         meta_path = self._get_metadata_path(cache_name)
 
         with _lock_for(cache_path):
-            if cache_path.exists():
-                cache_path.unlink()
-            if meta_path.exists():
-                meta_path.unlink()
+            cache_path.unlink(missing_ok=True)
+            meta_path.unlink(missing_ok=True)
 
     def clear_key(self, cache_name: str, key: str) -> None:
         """Clear a single key from the cache"""
@@ -344,7 +373,12 @@ class CacheService:
                     )
 
             # Remove the key from metadata
-            metadata = self._load_metadata(cache_name)
+            try:
+                metadata = self._load_for_update(self._get_metadata_path(cache_name))
+            except _UnreadableCacheFile:
+                logger.warning("Failed to remove key '%s' from metadata for '%s'",
+                               key, cache_name, exc_info=True)
+                return
             keys_meta = metadata.get('keys', {})
             if key in keys_meta:
                 del keys_meta[key]
@@ -352,8 +386,13 @@ class CacheService:
 
     def clear_all(self) -> None:
         """Clear all caches"""
+        # Go through clear(), which takes the same per-file lock as set(), so a
+        # write in progress can't put cleared keys back.
+        cache_names = set()
         for file in self.cache_dir.glob('*.json'):
-            file.unlink()
+            cache_names.add(file.stem.removesuffix('_meta'))
+        for cache_name in cache_names:
+            self.clear(cache_name)
 
     def get_or_set(self, cache_name: str, key: str, fetch_func: Callable,
                    ttl_hours: float = DEFAULT_TTL_HOURS) -> Any:

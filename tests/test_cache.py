@@ -285,6 +285,39 @@ class TestResilience:
 
         assert (tmp_path / "suite1.json").read_text() == before
 
+    def test_set_returns_false_when_file_unreadable(self, cache, monkeypatch):
+        def unreadable(_path):
+            from app.services.cache import _UnreadableCacheFile
+            raise _UnreadableCacheFile("permission denied")
+        monkeypatch.setattr(cache, "_load_for_update", unreadable)
+
+        assert cache.set("suite1", "key", "value") is False
+
+    def test_non_object_cache_file_is_kept_aside(self, cache, tmp_path):
+        (tmp_path / "suite1.json").write_text("null")
+
+        cache.set("suite1", "key", "value")
+
+        assert cache.get("suite1", "key") == "value"
+        assert len(list(tmp_path.glob("suite1.json.corrupt-*"))) == 1
+
+    def test_corrupt_metadata_is_kept_aside(self, cache, tmp_path):
+        (tmp_path / "suite1_meta.json").write_text("{not valid json}")
+
+        cache.set("suite1", "key", "value")
+
+        assert len(list(tmp_path.glob("suite1_meta.json.corrupt-*"))) == 1
+        assert cache.get("suite1", "key") == "value"
+
+    def test_writes_keep_readable_file_mode(self, cache, tmp_path):
+        cache.set("suite1", "key", "value")
+        assert (tmp_path / "suite1.json").stat().st_mode & 0o777 == 0o644
+        assert (tmp_path / "suite1_meta.json").stat().st_mode & 0o777 == 0o644
+
+        (tmp_path / "suite1.json").chmod(0o664)
+        cache.set("suite1", "key", "other")
+        assert (tmp_path / "suite1.json").stat().st_mode & 0o777 == 0o664
+
     def test_writes_leave_no_temp_files(self, cache, tmp_path):
         cache.set("suite1", "a", 1)
         cache.set("suite1", "b", 2)

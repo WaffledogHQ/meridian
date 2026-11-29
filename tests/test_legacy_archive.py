@@ -227,6 +227,15 @@ class TestImportSnapshot:
         assert 'missing required field' in message
         assert archive.get_snapshot(AREA) is None
 
+    def test_unreadable_cache_file_reports_failure(self, archive, cache, monkeypatch):
+        """If the cache file can't be read, the import must not claim success."""
+        monkeypatch.setattr(cache, "set", lambda *a, **kw: False)
+
+        ok, message = archive.import_snapshot(AREA, json.dumps(SAMPLE_ROWS))
+
+        assert ok is False
+        assert "Couldn't save" in message
+
     def test_required_keys_match_each_area(self, archive):
         """Every configured area accepts a row built from its own required keys."""
         for area, config in ARCHIVED_AREAS.items():

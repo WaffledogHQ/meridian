@@ -87,7 +87,7 @@ class LegacyArchiveService:
         return f"archive_{area}"
 
     def save_snapshot(self, area: str, data: list, source: str = 'api',
-                      captured_at: str = None) -> None:
+                      captured_at: str = None) -> bool:
         """Save an archive snapshot of ``data`` for a feature area.
 
         Args:
@@ -97,16 +97,23 @@ class LegacyArchiveService:
                          'admin-ui' for saved admin UI pages.
             captured_at: ISO timestamp of when the data was *fetched* (not when
                          it was copied). Defaults to now.
+
+        Returns:
+            True if the snapshot was written. False if the cache file couldn't
+            be read, so nothing was saved (``CacheService.set`` logs why).
         """
         envelope = {
             'data': data,
             'captured_at': captured_at or datetime.now().isoformat(),
             'source': source,
         }
-        self.cache.set(self.rsid, self._archive_key(area), envelope,
-                       ttl_hours=ARCHIVE_TTL_HOURS)
+        saved = self.cache.set(self.rsid, self._archive_key(area), envelope,
+                               ttl_hours=ARCHIVE_TTL_HOURS)
+        if saved is False:
+            return False
         logger.info("Archived %s rows for '%s' (%s, source=%s)",
                     len(data), area, self.rsid, source)
+        return True
 
     def get_snapshot(self, area: str) -> dict | None:
         """Return the archive envelope ({'data', 'captured_at', 'source'}) or None."""
@@ -235,8 +242,10 @@ class LegacyArchiveService:
         if problem:
             return False, problem
 
-        self.save_snapshot(area, rows, source='manual')
         label = ARCHIVED_AREAS[area]['label']
+        if not self.save_snapshot(area, rows, source='manual'):
+            return False, (f"Couldn't save the {label} archive: the cache file "
+                           "can't be read. Nothing was changed; see the log.")
         return True, f"Imported {self._count(area, rows)} into the {label} archive."
 
     def import_admin_page(self, area: str, html: str) -> tuple[bool, str]:
@@ -282,8 +291,10 @@ class LegacyArchiveService:
         if problem:
             return False, problem
 
-        self.save_snapshot(area, rows, source='admin-ui')
         label = ARCHIVED_AREAS[area]['label']
+        if not self.save_snapshot(area, rows, source='admin-ui'):
+            return False, (f"Couldn't save the {label} archive: the cache file "
+                           "can't be read. Nothing was changed; see the log.")
         return True, (f"Imported {self._count(area, rows)} into the {label} archive "
                       "from the admin UI page.")
 
