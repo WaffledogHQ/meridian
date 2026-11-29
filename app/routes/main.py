@@ -42,7 +42,9 @@ from flask import Blueprint, render_template, current_app, Response, request, js
 
 import requests
 from markupsafe import Markup, escape
+from werkzeug.exceptions import RequestEntityTooLarge
 
+from app.services.admin_ui_import import ADMIN_PAGE_LABELS
 from app.services.adobe_analytics_v2 import AdobeAnalyticsV2Service
 from app.services.cache import CONFIG_TTL_HOURS
 from app.services.legacy_archive import ARCHIVED_AREAS, LegacyArchiveService
@@ -457,6 +459,50 @@ def find_related_processing_rules(rules: list[dict], *terms: str) -> list[dict]:
     ]
 
 
+def flatten_channel_rules(rulesets: list[dict]) -> list[dict]:
+    """Flatten nested marketing channel rulesets into one row per condition.
+
+    API 1.4 and the admin UI import both store rulesets nested
+    (``{'ruleset_id', 'channel_value': {...}, 'rules': [{...}]}``), while the
+    listing, CSV export and related-rules card show one flat row per
+    condition, keyed as in ``MKTRULES_COLUMNS``. Rows that are already flat
+    (no ``rules`` list, e.g. an old manual import) pass through unchanged.
+
+    An ``evar`` hit attribute with an ID becomes ``'evar10'`` so that
+    ``find_related_channel_rules`` can match it.
+    """
+    rows = []
+    for ruleset in rulesets or []:
+        if not isinstance(ruleset.get('rules'), list):
+            rows.append(ruleset)
+            continue
+        value = ruleset.get('channel_value') or {}
+        base = {
+            'ruleset': ruleset.get('ruleset_id', ''),
+            'channel_id': ruleset.get('channel_id', ''),
+            'junction': ruleset.get('junction', ''),
+            'type': value.get('type', ''),
+            'id': value.get('id', ''),
+            'query_string': value.get('query_string_parameter', ''),
+        }
+        # A ruleset without conditions still gets a row so it stays visible.
+        for rule in ruleset['rules'] or [{}]:
+            attribute = rule.get('hit_attribute') or {}
+            attribute_type = attribute.get('type', '')
+            attribute_id = attribute.get('id')
+            if attribute_type == 'evar' and attribute_id not in (None, '', '0'):
+                attribute_type = f"evar{attribute_id}"
+            rows.append({
+                **base,
+                'rule_id': rule.get('rule_id', ''),
+                'hit_attribute': attribute_type,
+                'hit_query_param': attribute.get('query_string_parameter', ''),
+                'operator': rule.get('operator', ''),
+                'matches': ', '.join(str(m) for m in rule.get('matches') or []),
+            })
+    return rows
+
+
 def find_related_channel_rules(rules: list[dict], *terms: str) -> list[dict]:
     """Return marketing channel rule rows whose hit_attribute references any of
     the given dimension terms.
@@ -466,7 +512,7 @@ def find_related_channel_rules(rules: list[dict], *terms: str) -> list[dict]:
     (e.g. ``'evar5'``, ``'prop3'``) when the condition type is ``'hit_attr'``.
 
     Args:
-        rules: Cached list of channel rule dicts from ``get_marketing_channel_rules()``.
+        rules: Flat condition rows from ``flatten_channel_rules()``.
         *terms: One or more dimension identifiers to search for
                 (e.g. ``'evar5'``, or ``'list1', 'listvar1'``).
 
@@ -1682,7 +1728,7 @@ def channel_rules():
     rsid = get_rsid()
 
     raw_data, archive_status = get_legacy_data('channel_rules')
-    data = transform_data(raw_data, MKTRULES_COLUMNS)
+    data = transform_data(flatten_channel_rules(raw_data), MKTRULES_COLUMNS)
 
     return render_listing(
         'Channel Rules', data, list(MKTRULES_COLUMNS.values()), 'channel-rules',
@@ -1698,7 +1744,7 @@ def channel_rules_export():
     rsid = get_rsid()
 
     raw_data, _archive_status = get_legacy_data('channel_rules')
-    data = transform_data(raw_data, MKTRULES_COLUMNS)
+    data = transform_data(flatten_channel_rules(raw_data), MKTRULES_COLUMNS)
 
     return generate_csv(data, f'{rsid}_channel_rules.csv')
 
@@ -2033,6 +2079,7 @@ def _render_archive_page(message=None, message_ok=True):
             'required_keys': config['required_keys'],
             'status': archive.get_status(area),
             'row_count': len(snapshot['data']) if snapshot else None,
+            'admin_page': ADMIN_PAGE_LABELS.get(area),
         })
 
     return render_template(
@@ -2062,15 +2109,34 @@ def archive_view():
 def archive_import():
     """Import a manually supplied archive snapshot.
 
+    Accepts either an uploaded page saved from the Adobe admin UI
+    (``page_file``, processing rules and channel rules only) or pasted JSON
+    rows (``payload``). An upload wins when both are given.
+
     POST-only for the same CSRF reasons as cache_refresh. Validation lives
-    in LegacyArchiveService.import_snapshot; this route only passes the form
-    fields through and re-renders the page with the outcome message.
+    in LegacyArchiveService; this route only passes the form fields through
+    and re-renders the page with the outcome message.
     """
-    area = request.form.get('area', '')
-    payload = request.form.get('payload', '')
+    try:
+        area = request.form.get('area', '')
+        page_file = request.files.get('page_file')
+    except RequestEntityTooLarge:
+        # Raised while parsing the body when it exceeds MAX_CONTENT_LENGTH.
+        limit_mb = current_app.config['MAX_CONTENT_LENGTH'] // (1024 * 1024)
+        return _render_archive_page(
+            message=f"That upload is too large. The limit is {limit_mb} MB; "
+                    "a saved admin UI page is normally under 10 MB.",
+            message_ok=False,
+        )
 
     archive = LegacyArchiveService(g.cache, get_rsid())
-    ok, message = archive.import_snapshot(area, payload)
+    if page_file and page_file.filename:
+        # Saved pages are a few MB; errors='replace' keeps a stray non-UTF-8
+        # byte from rejecting the whole page.
+        html = page_file.read().decode('utf-8', errors='replace')
+        ok, message = archive.import_admin_page(area, html)
+    else:
+        ok, message = archive.import_snapshot(area, request.form.get('payload', ''))
 
     return _render_archive_page(message=message, message_ok=ok)
 
@@ -2313,17 +2379,16 @@ def api_related_channel_rules(dimension_type: str, dimension_id: str):
 
     _cached_rules_raw, _status = LegacyArchiveService(g.cache, get_rsid()).get_with_archive('channel_rules')
     channel_rules_cached = _status['state'] != 'unavailable'
+    condition_rows = flatten_channel_rules(_cached_rules_raw)
 
     if dimension_type == 'listvar':
         related_rules = find_related_channel_rules(
-            _cached_rules_raw or [],
+            condition_rows,
             f'list{dimension_id}',
             f'listvar{dimension_id}',
         )
     else:
-        related_rules = find_related_channel_rules(
-            _cached_rules_raw or [], dimension_id
-        )
+        related_rules = find_related_channel_rules(condition_rows, dimension_id)
 
     return render_template(
         '_fragment_related_channel_rules.html',

@@ -62,10 +62,34 @@ For the three areas with no 2.0 replacement, `LegacyArchiveService`
 - The Overview page shows per-area freshness badges
   (Fresh / Stale / Frozen / Unavailable).
 
-## Admin: manual import
+## Admin: import from the Adobe admin UI
+
+Processing Rules and Marketing Channel Processing Rules can be refreshed from
+the Adobe Analytics admin UI (#100): each page carries the full rule set in
+its HTML — an XML `<rules>` document in a comment, and a JSON array passed to
+`RuleSetController.createRuleSetsFromUI(...)` respectively.
+
+1. In Adobe Analytics, open *Admin → Report Suites*, select the client's
+   report suite and open the page under *Edit Settings*.
+2. Right-click inside the rules list, choose *View Frame Source*, and save that
+   page.
+3. Open `/<client>/archive`, pick the feature area under *Import from the
+   Adobe Admin UI*, upload the file, and submit.
+
+`app/services/admin_ui_import.py` converts the page into the same rows API 1.4
+returned, and `LegacyArchiveService.import_admin_page` saves them with source
+`admin-ui`. The import is rejected, leaving the current snapshot untouched,
+when the page is for the other area, names a different report suite, or holds
+no readable rules. ListVars have no admin UI import.
+
+Channel rules are stored nested (one ruleset with its conditions);
+`flatten_channel_rules()` in `app/routes/main.py` turns them into the one row
+per condition that the listing, CSV export and related-rules card show.
+
+## Admin: manual import (JSON)
 
 These areas can no longer be refreshed from Adobe. If an archive snapshot is
-missing or outdated:
+missing or outdated, and no admin UI page is available:
 
 1. Obtain the data as a JSON **list of row objects** — the same shape stored
    under the area's key in a cache file (`cache/<client>/<rsid>.json`), e.g.
@@ -76,7 +100,8 @@ missing or outdated:
    - Marketing Channel Rules: `channel_id`
    - ListVars: `name`
 3. The page confirms the import; listing pages then show the frozen banner
-   with "manual import" as the source.
+   with "manual import" as the source ("imported from the admin UI" for a
+   page upload).
 
 ## Configuration
 
@@ -96,6 +121,10 @@ missing or outdated:
 - Tests: `tests/test_legacy_archive.py`, `tests/test_cache_warmer.py`, and
   the expansion/marketing-channel cases in `tests/test_adobe_analytics_v2.py`,
   and the page text in `tests/test_api14_retired_text.py`.
+- Admin UI import: `tests/test_admin_ui_import.py`, with synthetic pages in
+  `tests/fixtures/admin_ui/` (real saved pages hold client rules and session
+  tokens, so they never go in the repo). Channel rule display:
+  `tests/test_channel_rules_page.py`.
 
 ## Troubleshooting
 
@@ -104,3 +133,4 @@ missing or outdated:
 | Red "no archived snapshot exists" banner | No snapshot was captured before 1.4 was retired | Import manually via `/<client>/archive` |
 | Frozen banner with old date | Serving the archive; data can't be refreshed from Adobe | Manual import, if a newer export exists |
 | Import rejected | JSON not a list of row dicts, or rows missing required fields | Copy the exact array from a cache file's area key |
+| Admin page import rejected | Wrong page for the area, another report suite's page, or Adobe changed the page layout | Save the frame source of the right page for this report suite; if the layout changed, update `admin_ui_import.py` |

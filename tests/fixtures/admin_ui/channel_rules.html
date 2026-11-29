@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<!-- Synthetic sample of the Adobe Analytics admin UI Marketing Channel
+     Processing Rules page (issue #100). The structure mirrors a real saved
+     page; every rule, value and ID is made up, and session tokens are left
+     out. -->
+<html>
+<head><title>Marketing Channel Processing Rules</title></head>
+<body>
+<form id="report_suite_form">
+<input type="hidden" id="selected_rsid" name="selected_rsid" value="testsuite">
+</form>
+<!-- Channel Setup -->
+<script type="text/javascript">
+
+RuleSetTemplates = $H();
+RuleSetTemplates.set("Paid Search", {"ruleset_id":null,"channel_id":1,"junction":null,"processing_order":null,"channel_value":{"type":"SearchTrackingCode","id":null,"qs_var":null},"rules":[{"rule_id":null,"hit_attribute":{"type":"IsPaidSearch","id":null,"qs_var":null},"operator":null,"matches":[]}]});
+
+RuleSetController.createRuleSetsFromUI([{"ruleset_id":"1001","channel_id":"1","junction":"Any","processing_order":"0","channel_value":{"type":"Evar","id":"26","qs_var":""},"rules":[{"rule_id":"2001","hit_attribute":{"type":"IsPaidSearch","id":"0","qs_var":""},"operator":"Equals","matches":[]},{"rule_id":"2002","hit_attribute":{"type":"PageQSParam","id":"0","qs_var":"s_kwcid"},"operator":"StartsWith","matches":["AL!"]}],"editable":true},{"ruleset_id":"1002","channel_id":"4","junction":"All","processing_order":"1","channel_value":{"type":"ReferringDomain","id":"0","qs_var":null},"rules":[{"rule_id":"2003","hit_attribute":{"type":"ReferringRootDomain","id":"0","qs_var":"","override":{"type":true}},"operator":"Contains","matches":["example.com","example.org"]},{"rule_id":"2004","hit_attribute":{"type":"ReferringDomain","id":"0","qs_var":null,"override":{"type":true}},"operator":"NotExists","matches":[]},{"rule_id":"2005","hit_attribute":{"type":"IsFirstPageOfVisit","id":"0","qs_var":""},"operator":"Equals","matches":[]},{"rule_id":"2006","hit_attribute":{"type":"ReferringURL","id":"0","qs_var":"","override":{"type":true}},"operator":"Equals","matches":["https://example.net/"]},{"rule_id":"2007","hit_attribute":{"type":"ReferringURL","id":"0","qs_var":""},"operator":"NotExists","matches":[]}],"editable":true}]);
+RuleSetController.render();
+</script>
+</body>
+</html>

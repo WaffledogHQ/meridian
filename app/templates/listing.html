@@ -28,7 +28,7 @@
         Adobe retired Analytics API 1.4, the only source for this data.
         Showing an archived snapshot frozen as of
         {% if archive_status.as_of %}{{ archive_status.as_of[:16] | replace('T', ' ') }}{% else %}an unknown date{% endif %}
-        ({{ 'manual import' if archive_status.source == 'manual' else 'automatic capture' }}).
+        ({{ {'manual': 'manual import', 'admin-ui': 'imported from the admin UI'}.get(archive_status.source, 'automatic capture') }}).
         Newer data can be imported from the
         <a href="/{{ client_slug }}/archive" class="alert-link">archive page</a>.
     </span>
