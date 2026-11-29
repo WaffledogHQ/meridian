@@ -7,16 +7,6 @@
     <div class="col-md-4 border-end pe-0" style="overflow-y: auto;">
         <div class="p-3">
 
-            {# API version selector #}
-            <div class="btn-group w-100 mb-2" role="group" aria-label="API version">
-                <input type="radio" class="btn-check" name="apiVersion" id="apiV14" value="1.4"
-                    {% if configured_api_version != '2.0' %}checked{% endif %}>
-                <label class="btn btn-outline-secondary btn-sm" for="apiV14">API 1.4</label>
-                <input type="radio" class="btn-check" name="apiVersion" id="apiV20" value="2.0"
-                    {% if configured_api_version == '2.0' %}checked{% endif %}>
-                <label class="btn btn-outline-secondary btn-sm" for="apiV20">API 2.0</label>
-            </div>
-
             <input type="search" class="form-control form-control-sm mb-2"
                 id="endpointSearch" placeholder="Search endpoints…" autocomplete="off">
 
@@ -89,11 +79,9 @@
 <script>
 const ENDPOINTS = {{ endpoints_json | safe }};
 const DEFAULT_RSID = {{ rsid | tojson }};
-const CONFIGURED_API = {{ configured_api_version | tojson }};
 
 // ── State ──────────────────────────────────────────────────────────────────
 let selectedEp = null;
-let currentApi = CONFIGURED_API === '2.0' ? '2.0' : '1.4';
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 function esc(s) {
@@ -109,7 +97,7 @@ function methodBadge(m) {
 }
 
 function epKey(ep) {
-    return ep.api === '1.4' ? `1.4:${ep.method}` : `2.0:${ep.http_method}:${ep.path}`;
+    return `${ep.http_method}:${ep.path}`;
 }
 
 // POST paths that the server will accept because they are read-only by design.
@@ -125,7 +113,6 @@ const ALLOWED_POST_PATHS = new Set([
 ]);
 
 function isReadOnly(ep) {
-    if (ep.api === '1.4') return true;
     if (ep.http_method === 'GET') return true;
     if (ep.http_method === 'POST' && ALLOWED_POST_PATHS.has(ep.path)) return true;
     return false;
@@ -133,43 +120,30 @@ function isReadOnly(ep) {
 
 // Build a starter JSON body from an endpoint descriptor
 function buildTemplate(ep) {
-    if (ep.api === '1.4') {
-        const body = {};
-        for (const [name, type] of Object.entries(ep.params || {})) {
-            if (name.toLowerCase().includes('rsid')) {
-                body[name] = (type === 'array') ? [DEFAULT_RSID] : DEFAULT_RSID;
-            } else if (type === 'array')   { body[name] = []; }
-            else if (type === 'boolean')   { body[name] = false; }
-            else if (type === 'integer')   { body[name] = 0; }
-            else                           { body[name] = ''; }
-        }
-        return JSON.stringify(body, null, 2);
-    } else {
-        // Provide a useful starter body for key POST endpoints
-        if (ep.http_method === 'POST' && ep.path === '/reports') {
-            return JSON.stringify({
-                rsid: DEFAULT_RSID,
-                globalFilters: [{ type: 'dateRange', dateRange: 'LAST_7_DAYS' }],
-                metricContainer: { metrics: [{ columnId: '0', id: 'metrics/pageviews' }] },
-                dimension: 'variables/page',
-                settings: { limit: 10 }
-            }, null, 2);
-        }
-        if (ep.http_method === 'POST' && ep.path === '/reports/realtime') {
-            return JSON.stringify({
-                rsid: DEFAULT_RSID,
-                metrics: [{ id: 'metrics/pageviews' }],
-                dimension: 'variables/page'
-            }, null, 2);
-        }
-        const body = {};
-        for (const p of (ep.params || [])) {
-            if (p.in !== 'path' && p.in !== 'query') continue;
-            if (!p.required && !p.name.toLowerCase().includes('rsid')) continue;
-            body[p.name] = p.name.toLowerCase().includes('rsid') ? DEFAULT_RSID : '';
-        }
-        return JSON.stringify(body, null, 2);
+    // Provide a useful starter body for key POST endpoints
+    if (ep.http_method === 'POST' && ep.path === '/reports') {
+        return JSON.stringify({
+            rsid: DEFAULT_RSID,
+            globalFilters: [{ type: 'dateRange', dateRange: 'LAST_7_DAYS' }],
+            metricContainer: { metrics: [{ columnId: '0', id: 'metrics/pageviews' }] },
+            dimension: 'variables/page',
+            settings: { limit: 10 }
+        }, null, 2);
     }
+    if (ep.http_method === 'POST' && ep.path === '/reports/realtime') {
+        return JSON.stringify({
+            rsid: DEFAULT_RSID,
+            metrics: [{ id: 'metrics/pageviews' }],
+            dimension: 'variables/page'
+        }, null, 2);
+    }
+    const body = {};
+    for (const p of (ep.params || [])) {
+        if (p.in !== 'path' && p.in !== 'query') continue;
+        if (!p.required && !p.name.toLowerCase().includes('rsid')) continue;
+        body[p.name] = p.name.toLowerCase().includes('rsid') ? DEFAULT_RSID : '';
+    }
+    return JSON.stringify(body, null, 2);
 }
 
 // ── Endpoint list rendering ────────────────────────────────────────────────
@@ -177,9 +151,8 @@ function renderList() {
     const search = document.getElementById('endpointSearch').value.trim().toLowerCase();
 
     const filtered = ENDPOINTS.filter(ep => {
-        if (ep.api !== currentApi) return false;
         if (!search) return true;
-        const hay = [ep.method, ep.path, ep.summary, ep.tag, ep.http_method]
+        const hay = [ep.path, ep.summary, ep.tag, ep.http_method]
             .filter(Boolean).join(' ').toLowerCase();
         return hay.includes(search);
     });
@@ -203,9 +176,7 @@ function renderList() {
         const isOpenTag = hasSearch || eps.some(e => epKey(e) === selKey);
         const btnRows = eps.map(ep => {
             const key = epKey(ep);
-            const label = ep.api === '1.4'
-                ? esc(ep.method)
-                : methodBadge(ep.http_method) + esc(ep.path);
+            const label = methodBadge(ep.http_method) + esc(ep.path);
             const active = key === selKey ? ' active' : '';
             return `<button class="ep-btn list-group-item list-group-item-action py-1 px-2 border-0 text-start${active}"
                             style="font-size:0.8em; line-height:1.4;"
@@ -264,48 +235,31 @@ function selectEp(ep) {
 
     // Title
     const titleEl = document.getElementById('epTitle');
-    if (ep.api === '1.4') {
-        titleEl.textContent = ep.method;
-    } else {
-        titleEl.innerHTML = methodBadge(ep.http_method) + esc(ep.path);
-    }
+    titleEl.innerHTML = methodBadge(ep.http_method) + esc(ep.path);
     document.getElementById('epSummary').textContent = ep.summary || '';
 
     // Params table
     const paramsEl = document.getElementById('paramsList');
-    const params = ep.params;
-    if (ep.api === '1.4') {
-        if (Object.keys(params || {}).length === 0) {
-            paramsEl.innerHTML = '<p class="text-muted small mb-0">No parameters.</p>';
-        } else {
-            const rows = Object.entries(params).map(([name, type]) =>
-                `<tr><td class="font-monospace small py-1 pe-3">${esc(name)}</td>
-                     <td class="small text-muted py-1">${esc(type)}</td></tr>`
-            ).join('');
-            paramsEl.innerHTML = `<table class="table table-sm mb-0" style="font-size:0.8em;"><tbody>${rows}</tbody></table>`;
-        }
+    const pArr = ep.params || [];
+    if (pArr.length === 0) {
+        paramsEl.innerHTML = '<p class="text-muted small mb-0">No parameters.</p>';
     } else {
-        const pArr = params || [];
-        if (pArr.length === 0) {
-            paramsEl.innerHTML = '<p class="text-muted small mb-0">No parameters.</p>';
-        } else {
-            const rows = pArr.map(p =>
-                `<tr>
-                    <td class="font-monospace small py-1 pe-2">${esc(p.name)}</td>
-                    <td class="small text-muted py-1 pe-2">${esc(p.in)}</td>
-                    <td class="small text-muted py-1 pe-2">${esc(p.type || '')}</td>
-                    <td class="small py-1">${p.required ? '<span class="text-danger">required</span>' : ''}</td>
-                    <td class="small text-muted py-1" style="max-width:200px;white-space:normal;">${esc(p.description || '')}</td>
-                 </tr>`
-            ).join('');
-            paramsEl.innerHTML = `<table class="table table-sm mb-0" style="font-size:0.8em;">
-                <thead><tr>
-                    <th class="py-1">Name</th><th class="py-1">In</th>
-                    <th class="py-1">Type</th><th class="py-1"></th>
-                    <th class="py-1">Description</th>
-                </tr></thead>
-                <tbody>${rows}</tbody></table>`;
-        }
+        const rows = pArr.map(p =>
+            `<tr>
+                <td class="font-monospace small py-1 pe-2">${esc(p.name)}</td>
+                <td class="small text-muted py-1 pe-2">${esc(p.in)}</td>
+                <td class="small text-muted py-1 pe-2">${esc(p.type || '')}</td>
+                <td class="small py-1">${p.required ? '<span class="text-danger">required</span>' : ''}</td>
+                <td class="small text-muted py-1" style="max-width:200px;white-space:normal;">${esc(p.description || '')}</td>
+             </tr>`
+        ).join('');
+        paramsEl.innerHTML = `<table class="table table-sm mb-0" style="font-size:0.8em;">
+            <thead><tr>
+                <th class="py-1">Name</th><th class="py-1">In</th>
+                <th class="py-1">Type</th><th class="py-1"></th>
+                <th class="py-1">Description</th>
+            </tr></thead>
+            <tbody>${rows}</tbody></table>`;
     }
 
     // Request body textarea
@@ -337,9 +291,7 @@ async function sendRequest() {
     }
     document.getElementById('bodyError').style.display = 'none';
 
-    const payload = selectedEp.api === '1.4'
-        ? { api: '1.4', method: selectedEp.method, body }
-        : { api: '2.0', http_method: selectedEp.http_method, path: selectedEp.path, body };
+    const payload = { http_method: selectedEp.http_method, path: selectedEp.path, body };
 
     const btn = document.getElementById('sendBtn');
     btn.disabled = true;
@@ -388,16 +340,6 @@ function copyResponse() {
 }
 
 // ── Wire up controls ───────────────────────────────────────────────────────
-document.querySelectorAll('input[name="apiVersion"]').forEach(radio => {
-    radio.addEventListener('change', () => {
-        currentApi = radio.value;
-        selectedEp = null;
-        document.getElementById('noSelection').style.display = 'block';
-        document.getElementById('endpointPanel').style.display = 'none';
-        renderList();
-    });
-});
-
 document.getElementById('endpointSearch').addEventListener('input', renderList);
 
 // Keyboard shortcut: Ctrl/Cmd+Enter sends the request
