@@ -10,8 +10,8 @@ Meridian uses **pytest** for automated testing. The suite focuses on the service
 
 | Metric | Value |
 |--------|-------|
-| Total tests | 210 |
-| Test modules | 11 |
+| Total tests | 214 |
+| Test modules | 12 |
 | External dependencies required | None |
 | Network calls made | None |
 
@@ -152,7 +152,7 @@ The following areas are intentionally out of scope for this initial suite — th
 
 | Area | Reason |
 |------|--------|
-| Flask routes (`main.py`, `auth.py`) | Mostly untested. `test_api14_retired_text.py` and `test_evar_top_items.py` cover a few `main.py` routes using a bare Flask app with a mocked API service; the rest are not covered |
+| Flask routes (`main.py`, `auth.py`) | Mostly untested. `test_api14_retired_text.py`, `test_evar_top_items.py` and `test_marketing_channels_page.py` cover a few `main.py` routes using a bare Flask app with a mocked API service; the rest are not covered |
 | `adobe_analytics_v2.py` HTTP methods | All paths require OAuth2 token + discovery endpoint |
 | `adobe_launch.py` | Same as above |
 | `cache_warmer.py` | Background scheduler tied to the app lifecycle |

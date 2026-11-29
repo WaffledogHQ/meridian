@@ -85,6 +85,7 @@ class TestChannelSetupPage:
 
         assert "background-color: #red" not in body
         assert '"><b>x' not in body
+        assert "red;&#34;&gt;&lt;b&gt;x" in body
 
     def test_csv_export_includes_new_columns(self, client, api_v2):
         api_v2.get_marketing_channels.return_value = [_channel()]
