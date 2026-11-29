@@ -7,8 +7,11 @@ Covers:
 - clear / clear_key / clear_all
 - get_info structure
 - Corrupt / missing file resilience
+- Writes from several threads at once (#103)
 """
 import json
+import threading
+
 import pytest
 from datetime import datetime, timedelta
 
@@ -259,6 +262,78 @@ class TestResilience:
         (tmp_path / "suite1.json").write_text("{not valid json}")
         cache.set("suite1", "key", "value")
         assert cache.get("suite1", "key") == "value"
+
+    def test_corrupt_cache_file_is_kept_aside_not_overwritten(self, cache, tmp_path):
+        (tmp_path / "suite1.json").write_text("{not valid json}")
+
+        cache.set("suite1", "key", "value")
+
+        backups = list(tmp_path.glob("suite1.json.corrupt-*"))
+        assert len(backups) == 1
+        assert backups[0].read_text() == "{not valid json}"
+
+    def test_unreadable_cache_file_is_not_written_over(self, cache, tmp_path, monkeypatch):
+        cache.set("suite1", "archived", [1, 2, 3])
+        before = (tmp_path / "suite1.json").read_text()
+
+        def unreadable(_path):
+            from app.services.cache import _UnreadableCacheFile
+            raise _UnreadableCacheFile("permission denied")
+        monkeypatch.setattr(cache, "_load_for_update", unreadable)
+
+        cache.set("suite1", "new", "value")
+
+        assert (tmp_path / "suite1.json").read_text() == before
+
+    def test_writes_leave_no_temp_files(self, cache, tmp_path):
+        cache.set("suite1", "a", 1)
+        cache.set("suite1", "b", 2)
+        cache.clear_key("suite1", "a")
+
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["suite1.json", "suite1_meta.json"]
+
+
+class TestConcurrentWrites:
+    """Several threads write to one cache file at once, as the cache warmer and
+    page requests do. Before #103, a reader could see a half-written file, fall
+    back to an empty cache and write it back, losing every other key."""
+
+    BIG = [{"id": f"variables/x{i}", "name": "n" * 80} for i in range(8000)]  # ~1 MB
+
+    def _hammer(self, caches, keys, rounds=8):
+        def writer(c, key):
+            for n in range(rounds):
+                c.set("suite1", key, self.BIG if key == "dimensions" else [n])
+
+        threads = [threading.Thread(target=writer, args=(caches[i % len(caches)], key))
+                   for i, key in enumerate(keys)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+    def test_untouched_keys_survive(self, cache):
+        cache.set("suite1", "dimensions", self.BIG)
+        cache.set("suite1", "listvars", [{"id": 1}])
+        cache.set("suite1", "channel_rules", [{"channel_id": 1}])
+
+        self._hammer([cache], ["dimensions", "events", "segments"])
+
+        assert cache.get_stale("suite1", "listvars")[0] == [{"id": 1}]
+        assert cache.get_stale("suite1", "channel_rules")[0] == [{"channel_id": 1}]
+
+    def test_every_written_key_is_kept(self, tmp_path):
+        # Two instances for the same directory share the per-file lock, like
+        # the per-client cache and a second CacheService would.
+        caches = [CacheService(cache_dir=str(tmp_path)), CacheService(cache_dir=str(tmp_path))]
+        caches[0].set("suite1", "dimensions", self.BIG)
+
+        keys = ["dimensions"] + [f"key{i}" for i in range(6)]
+        self._hammer(caches, keys)
+
+        data = json.loads((tmp_path / "suite1.json").read_text())
+        assert set(data) == set(keys)
+        assert all(data[f"key{i}"] == [7] for i in range(6))
 
 
 # ---------------------------------------------------------------------------
