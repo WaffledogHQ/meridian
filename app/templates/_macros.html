@@ -774,7 +774,7 @@ document.querySelectorAll('[contenteditable][data-placeholder]').forEach(el => {
 {# Collapsible card listing processing rules that reference the current dimension.  #}
 {# related_rules:   list of rule dicts (ruleNum, title, rules, actions, comment).  #}
 {# rules_available: False when the processing_rules cache key is absent (cold cache #}
-{#                  or API 1.4 unavailable) — shows a distinct "not loaded" notice. #}
+{#                  and no archive snapshot) — shows a distinct "not loaded" notice. #}
 <div class="card mb-4">
     <div class="card-body">
         <h5 class="card-title">Related Processing Rules</h5>
@@ -783,8 +783,8 @@ document.querySelectorAll('[contenteditable][data-placeholder]').forEach(el => {
             <span style="font-size:1.1rem;">&#9888;</span>
             <div>
                 <strong>Processing rules data is not available.</strong>
-                <p class="mb-1 mt-1 small">This can happen when the Adobe API 1.4 service is temporarily unreachable, or when the cache has not been populated yet.</p>
-                <a href="/{{ g.client_slug }}/processing-rules" class="btn btn-sm btn-outline-warning mt-1">Load Processing Rules</a>
+                <p class="mb-1 mt-1 small">Processing rules came from Analytics API 1.4, which Adobe has retired, and Meridian has no cached copy or archive snapshot for this report suite. An admin can import one from the archive page.</p>
+                <a href="/{{ g.client_slug }}/archive" class="btn btn-sm btn-outline-warning mt-1">Open Archive</a>
             </div>
         </div>
         {% elif related_rules %}
@@ -997,7 +997,7 @@ document.querySelectorAll('[contenteditable][data-placeholder]').forEach(el => {
 {# related_rules:   list of channel rule dicts (ruleset, channel_id, type,               #}
 {#                  hit_attribute, operator, matches, junction).                          #}
 {# rules_available: False when the channel_rules cache key is absent (cold cache          #}
-{#                  or API 1.4 unavailable) — shows a distinct "not loaded" notice.       #}
+{#                  and no archive snapshot) — shows a distinct "not loaded" notice.     #}
 <div class="card mb-4">
     <div class="card-body">
         <h5 class="card-title">Related Marketing Channel Rules</h5>
@@ -1006,8 +1006,8 @@ document.querySelectorAll('[contenteditable][data-placeholder]').forEach(el => {
             <span style="font-size:1.1rem;">&#9888;</span>
             <div>
                 <strong>Channel rules data is not available.</strong>
-                <p class="mb-1 mt-1 small">This can happen when the Adobe API 1.4 service is temporarily unreachable, or when the cache has not been populated yet.</p>
-                <a href="/{{ g.client_slug }}/channel-rules" class="btn btn-sm btn-outline-warning mt-1">Load Channel Rules</a>
+                <p class="mb-1 mt-1 small">Channel rules came from Analytics API 1.4, which Adobe has retired, and Meridian has no cached copy or archive snapshot for this report suite. An admin can import one from the archive page.</p>
+                <a href="/{{ g.client_slug }}/archive" class="btn btn-sm btn-outline-warning mt-1">Open Archive</a>
             </div>
         </div>
         {% elif related_rules %}

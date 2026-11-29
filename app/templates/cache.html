@@ -86,9 +86,13 @@
                         {% endif %}
                     </td>
                     <td>
+                        {% if key in archived_keys %}
+                        <span class="text-muted small" title="API 1.4 is retired, so this data can't be re-fetched">Archived</span>
+                        {% else %}
                         <form method="POST" action="/{{ client_slug }}/cache/refresh/{{ key }}" style="display:inline">
                             <button type="submit" class="btn btn-sm btn-outline-secondary" title="Force refresh this key">&#x21ba;</button>
                         </form>
+                        {% endif %}
                     </td>
                 </tr>
                 {% endfor %}
