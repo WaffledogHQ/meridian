@@ -2094,9 +2094,14 @@ def cache_view():
     )
 
 
-@main_bp.route('/<client>/cache/clear')
+@main_bp.route('/<client>/cache/clear', methods=['POST'])
 def cache_clear():
-    """Clear cache and redirect to cache view"""
+    """Clear the whole cache for this report suite and show the cache page.
+
+    POST-only, like cache_refresh: a GET link could be followed by a crawler
+    or a browser prefetch, and this also deletes the API 1.4 archive
+    snapshots, which can only be re-imported by hand.
+    """
     rsid = get_rsid()
     g.cache.clear(rsid)
 
@@ -2107,7 +2112,10 @@ def cache_clear():
         rsid=rsid,
         active_tab='cache',
         archived_keys=ARCHIVED_AREAS,
-        message='Cache cleared successfully'
+        message='Cache cleared successfully',
+        # Clearing deletes the archive_* snapshots with the rest of the file.
+        # That is intended: they must be re-imported fresh (see !117).
+        archives_cleared=True,
     )
 
 

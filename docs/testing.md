@@ -10,7 +10,7 @@ Meridian uses **pytest** for automated testing. The suite focuses on the service
 
 | Metric | Value |
 |--------|-------|
-| Total tests | 297 |
+| Total tests | 310 |
 | Test modules | 15 |
 | External dependencies required | None |
 | Network calls made | None |
@@ -81,7 +81,7 @@ uv run pytest -v
 
 ## Test Modules
 
-### `tests/test_cache.py` — 30 tests
+### `tests/test_cache.py` — 41 tests
 
 Tests for `app/services/cache.py` (`CacheService`).
 
@@ -92,7 +92,8 @@ Tests for `app/services/cache.py` (`CacheService`).
 | `TestExpiration` | Unexpired key returned; expired key returns `None`; legacy (top-level) TTL fallback; missing metadata treated as expired; custom `ttl_hours` stored correctly |
 | `TestClear` | `clear` removes both cache and metadata files; `clear_key` removes one key without affecting others; `clear_all` wipes every JSON file |
 | `TestGetInfo` | Returns correct structure for missing and fresh caches; per-key TTL values included; corrupt metadata handled gracefully |
-| `TestResilience` | Corrupt cache file returns `None` on `get`; `set` recovers from a corrupt file |
+| `TestResilience` | Corrupt cache file returns `None` on `get`; `set` recovers from a corrupt or non-object cache or metadata file and keeps it as `<name>.json.corrupt-<time>`; an unreadable file is never written over and `set` returns `False`; writes keep the file mode readable; no temp files are left behind |
+| `TestConcurrentWrites` | Several threads (and two `CacheService` instances) writing one file at once keep every key, including keys nobody was writing (#103) |
 
 ---
 
