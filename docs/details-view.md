@@ -538,7 +538,7 @@ Update breadcrumb to include dimension ID when present:
 - Uses existing `CacheService` from `app/services/cache.py`
 - Per-report-suite caching (keyed by rsid)
 - Hourly expiration matches existing cache strategy
-- Cache clear via `/cache/clear` route clears all dimension detail caches
+- Cache clear via the `/cache/clear` route (POST) clears all dimension detail caches
 
 ---
 

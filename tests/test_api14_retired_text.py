@@ -141,14 +141,25 @@ class TestClearCacheWarnsAboutArchives:
     def test_clear_button_asks_for_confirmation(self, client):
         body = client.get("/acme/cache").get_data(as_text=True)
 
+        assert 'method="POST" action="/acme/cache/clear"' in body
         assert "return confirm(" in body
         assert "must be re-imported on the Archive page" in body
+
+    def test_clear_is_post_only(self, client, cache):
+        archive = LegacyArchiveService(cache, RSID)
+        archive.save_snapshot("processing_rules", SAMPLE_RULES, source="manual")
+
+        response = client.get("/acme/cache/clear")
+
+        # A crawler or prefetch following a GET link must not wipe the archives.
+        assert response.status_code == 405
+        assert archive.get_snapshot("processing_rules") is not None
 
     def test_clear_deletes_archives_and_says_so(self, client, cache):
         archive = LegacyArchiveService(cache, RSID)
         archive.save_snapshot("processing_rules", SAMPLE_RULES, source="manual")
 
-        body = client.get("/acme/cache/clear").get_data(as_text=True)
+        body = client.post("/acme/cache/clear").get_data(as_text=True)
 
         assert archive.get_snapshot("processing_rules") is None
         assert "were deleted with the cache" in body

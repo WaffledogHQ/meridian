@@ -21,7 +21,7 @@ Currently, Meridian fetches data on first request and caches it for 1 hour. If t
 - `CacheService` in `cache.py` uses a 1-hour TTL hardcoded in `_is_expired()`.
 - Cache is populated lazily (on first request).
 - There is no scheduler, background thread, or startup hook.
-- Cache can be fully cleared via `/cache/clear`.
+- Cache can be fully cleared via `/cache/clear` (POST).
 
 ---
 
