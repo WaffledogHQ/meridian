@@ -69,8 +69,8 @@
                     <a href="/{{ client_slug }}/evars/{{ row[col] }}">{{ row[col] }}</a>
                 {% elif col == 'Event' and row[col] %}
                     <a href="/{{ client_slug }}/events/{{ row[col] }}">{{ row[col] }}</a>
-                {% elif col == 'ListVar' and row[col] %}
-                    <a href="/{{ client_slug }}/listvars/{{ row[col] }}">{{ row[col] }}</a>
+                {% elif col == 'ListVar' and row.listvar_id %}
+                    <a href="/{{ client_slug }}/listvars/{{ row.listvar_id }}">{{ row[col] }}</a>
                 {% elif col == 'Name' and row.segment_id %}
                     <a href="/{{ client_slug }}/segments/{{ row.segment_id }}">{{ row[col] }}</a>
                 {% elif col == 'Name' and row.cm_id %}

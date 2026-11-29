@@ -17,6 +17,9 @@
         <div class="card mb-4">
             <div class="card-body">
                 <h5 class="card-title">ListVar Configuration</h5>
+                {% if has_live %}
+                <p class="text-muted small">Name, enabled and description are live from API 2.0. API 2.0 has no list variable settings, so the rows marked archived come from the API 1.4 snapshot.</p>
+                {% endif %}
                 <table class="table table-sm">
                     <tbody>
                         <tr>
@@ -25,7 +28,7 @@
                         </tr>
                         <tr>
                             <th>ID</th>
-                            <td>{{ listvar.id or ('listvar' + listvar_num) }}</td>
+                            <td><code>listvariable{{ listvar_num }}</code></td>
                         </tr>
                         <tr>
                             <th>Enabled</th>
@@ -38,11 +41,11 @@
                             </td>
                         </tr>
                         <tr>
-                            <th>Allocation</th>
+                            <th>Allocation{% if has_live %} <small class="text-muted fw-normal">(archived)</small>{% endif %}</th>
                             <td>{{ listvar.allocation_type or 'N/A' }}</td>
                         </tr>
                         <tr>
-                            <th>Expiration</th>
+                            <th>Expiration{% if has_live %} <small class="text-muted fw-normal">(archived)</small>{% endif %}</th>
                             <td>
                                 {{ listvar.expiration_type or 'N/A' }}
                                 {% if listvar.expiration_custom_days %}
@@ -51,11 +54,11 @@
                             </td>
                         </tr>
                         <tr>
-                            <th>Value Delimiter</th>
+                            <th>Value Delimiter{% if has_live %} <small class="text-muted fw-normal">(archived)</small>{% endif %}</th>
                             <td><code>{{ listvar.value_delimiter or 'N/A' }}</code></td>
                         </tr>
                         <tr>
-                            <th>Max Values</th>
+                            <th>Max Values{% if has_live %} <small class="text-muted fw-normal">(archived)</small>{% endif %}</th>
                             <td>{{ listvar.max_values or 'N/A' }}</td>
                         </tr>
                         <tr>
