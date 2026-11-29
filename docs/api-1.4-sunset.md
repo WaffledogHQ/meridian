@@ -16,7 +16,7 @@ know.
 | Marketing Channels | `/<client>/marketing-channels` | `marketing_channels` | **Migrated to API 2.0** — `POST /marketingchannels` |
 | Processing Rules | `/<client>/processing-rules` | `processing_rules` | **Archived** — no 2.0 equivalent |
 | Marketing Channel Rules | `/<client>/channel-rules` | `channel_rules` | **Archived** — 2.0 returns channels only, not rules |
-| ListVars | `/<client>/listvars` | `listvars` | **Archived** — delimiter/max values not in 2.0 |
+| ListVars | `/<client>/listvars` | `dimensions`, `listvars` | **Partly migrated** — name, description and enabled from 2.0 `/dimensions`; allocation, expiration, delimiter and max values archived (#102) |
 
 ## What changed for the migrated areas
 
@@ -43,6 +43,32 @@ treated as enabled.
 transforms the response to the same snake_case shape as the 1.4 method
 (`channel_id`, `name`, `enabled`, `override_last_touch_channel`, …).
 No template changes were needed, and no additional OAuth scopes were required.
+
+### ListVars (partly API 2.0)
+
+API 2.0 `/dimensions` returns each list variable as `variables/listvariableN`
+with its name, description and `allowedForReporting`, but none of its
+settings. Its `attributionModel` is always `allocation-instance`, so it says
+nothing about the real allocation. `_get_listvars_rows()` in
+`app/routes/main.py` takes the live fields from the cached dimensions and the
+settings from the archive row with the same number (archive `id` N):
+
+- Live name, description and enabled replace the archived ones. Enabled is
+  kept from the archive when the cached dimensions predate the
+  `allowedForReporting` field.
+- A list variable only in the archive keeps its archived row; one only in
+  API 2.0 gets blank settings.
+- If the dimensions can't be loaded, the page shows the archive alone.
+- Only the three top-level dimensions count. `listvariableN.<x>`
+  (classifications) and `entrylistvariableN` / `exitlistvariableN` are not
+  list variables.
+
+Detail pages are at `/<client>/listvars/listvariableN`. `listvarN`, `listN`,
+a bare number (links from saved notes) and the name (old bookmarks) also
+work. The detail page used to ask for top items and trend from
+`variables/listvarN`, which doesn't exist, so they were always empty; they
+now use the real ID and are cached under `listvariable_top_N` /
+`listvariable_trend_N`.
 
 ## How the archive works
 

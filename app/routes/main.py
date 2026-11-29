@@ -1553,44 +1553,130 @@ def event_detail(event_id: str):
     )
 
 
+# Top-level list variable dimensions. Their children (``listvariable1.<x>``)
+# are classifications, and ``entrylistvariableN`` / ``exitlistvariableN`` are
+# Adobe's entry and exit views of the same variable, so neither is matched.
+_LISTVAR_DIM_RE = re.compile(r'^variables/listvariable(\d+)$')
+
+# Accepted in /listvars/<ref>: "listvariable1" (listing links), "listvar1" and
+# "list1" (other spellings in use), and "1" (links from saved notes).
+_LISTVAR_REF_RE = re.compile(r'^(?:listvariable|listvar|list)?(\d+)$', re.IGNORECASE)
+
+
+def _get_listvars_rows(api, rsid: str) -> tuple[list[dict], dict, bool]:
+    """Return list variable rows that combine API 2.0 with the archive (#102).
+
+    API 2.0 ``/dimensions`` gives the live name, description and enabled flag
+    (``allowedForReporting``) of each list variable, but none of its settings.
+    Allocation, expiration, delimiter and max values only exist in the API 1.4
+    archive, so they are taken from the archive row with the same number
+    (``variables/listvariableN`` ↔ archive ``id`` N). Where both have a name,
+    description or enabled flag, the live value wins.
+
+    A list variable that is only in the archive keeps its archived row, and
+    one that is only live gets blank settings.
+
+    Returns:
+        (rows, archive_status, has_live) — rows in the archive's field names,
+        sorted by number; ``has_live`` is False when the dimensions could not
+        be loaded, so the rows are archive-only.
+    """
+    archived, archive_status = get_legacy_data('listvars')
+
+    try:
+        dimensions = get_cached_data(
+            'dimensions', lambda: api.get_dimensions(rsid),
+            ttl_hours=CONFIG_TTL_HOURS, fallback_stale=True,
+        ) or []
+    except Exception as exc:
+        # The archive still has something to show, so don't fail the page.
+        logger.warning("listvars: dimensions unavailable for %s — %s", rsid, exc)
+        dimensions = []
+
+    live = {}
+    for dim in dimensions:
+        match = _LISTVAR_DIM_RE.match(dim.get('id', ''))
+        if match:
+            live[int(match.group(1))] = dim
+
+    by_number = {}
+    for row in archived or []:
+        try:
+            by_number[int(row.get('id'))] = dict(row)
+        except (TypeError, ValueError):
+            continue
+
+    rows = []
+    for number in sorted(set(by_number) | set(live)):
+        row = by_number.get(number, {})
+        row['id'] = number
+        dim = live.get(number)
+        if dim is not None:
+            row['name'] = dim.get('name', '')
+            row['description'] = dim.get('description', '')
+            # Dimensions cached before Meridian requested allowedForReporting
+            # don't have it; keep the archived flag rather than blank it.
+            if 'allowedForReporting' in dim:
+                row['enabled'] = dim['allowedForReporting']
+        rows.append(row)
+
+    return rows, archive_status, bool(live)
+
+
 @main_bp.route('/<client>/listvars')
 def listvars():
-    """Display list variables (archived — no API 2.0 source)"""
-    # ListVar config fields (delimiter, max values) are NOT available in
-    # API 2.0, and API 1.4 is retired, so this page serves the last cached
-    # copy or the long-lived archive snapshot.
-    rsid = get_rsid()
+    """Display list variables: live names from API 2.0, settings from the archive"""
+    rows, archive_status, has_live = _get_listvars_rows(get_api_service(), get_rsid())
+    data = transform_data(rows, LISTVARS_COLUMNS)
 
-    raw_data, archive_status = get_legacy_data('listvars')
-    data = transform_data(raw_data, LISTVARS_COLUMNS)
+    # listvar_id is not in LISTVARS_COLUMNS so it never renders as a column.
+    for i, row in enumerate(data):
+        row['listvar_id'] = f"listvariable{rows[i]['id']}"
+
+    page_note = None
+    if has_live:
+        page_note = ("ListVar, Enabled and Description are live from API 2.0. "
+                     "API 2.0 has no list variable settings, so Allocation, Delimiter, "
+                     "Max and Expiry come from the archived API 1.4 snapshot.")
 
     return render_listing('ListVars', data, list(LISTVARS_COLUMNS.values()), 'listvars',
-                          cache_key='listvars', archive_status=archive_status)
+                          cache_key='dimensions', archive_status=archive_status,
+                          page_note=page_note)
 
 
 @main_bp.route('/<client>/listvars/export')
 def listvars_export():
-    """Export list variables as CSV (archived — no API 2.0 source)"""
+    """Export list variables as CSV"""
     rsid = get_rsid()
 
-    raw_data, _archive_status = get_legacy_data('listvars')
-    data = transform_data(raw_data, LISTVARS_COLUMNS)
+    rows, _archive_status, _has_live = _get_listvars_rows(get_api_service(), rsid)
+    data = transform_data(rows, LISTVARS_COLUMNS)
 
     return generate_csv(data, f'{rsid}_listvars.csv')
 
 
-@main_bp.route('/<client>/listvars/<listvar_name>')
-def listvar_detail(listvar_name: str):
-    """Display detail page for a specific list variable"""
+@main_bp.route('/<client>/listvars/<listvar_ref>')
+def listvar_detail(listvar_ref: str):
+    """Display detail page for a specific list variable.
+
+    ``listvar_ref`` is normally ``listvariableN``. A bare number (links from
+    saved notes) and, for old bookmarks, the list variable's name also work.
+    """
     api_v2 = get_api_service()
     rsid = get_rsid()
 
-    # ListVar names are like "List Var 1", "List Var 2", etc.
-    # The API 2.0 dimension ID is like "variables/listvar1"
-    # Extract number from name to build dimension ID
-    listvar_match = re.search(r'(\d+)$', listvar_name.replace(' ', ''))
-    listvar_num = listvar_match.group(1) if listvar_match else '1'
-    dimension_id = f"variables/listvar{listvar_num}"
+    rows, _archive_status, has_live = _get_listvars_rows(api_v2, rsid)
+
+    match = _LISTVAR_REF_RE.match(listvar_ref)
+    if match:
+        listvar = next((r for r in rows if r['id'] == int(match.group(1))), None)
+    else:
+        listvar = next((r for r in rows if r.get('name') == listvar_ref), None)
+    if listvar is None:
+        abort(404)
+
+    listvar_num = str(listvar['id'])
+    dimension_id = f"variables/listvariable{listvar_num}"
 
     def fetch_top_items():
         return api_v2.get_top_items(rsid, dimension_id, metric="occurrences", limit=10, days=30)
@@ -1598,22 +1684,11 @@ def listvar_detail(listvar_name: str):
     def fetch_trend():
         return api_v2.get_dimension_trend(rsid, dimension_id, metric="occurrences", days=30)
 
-    # Check cache first, then parallelize needed API calls
-    listvar = g.cache.get(rsid, f'listvar_detail_{listvar_num}')
-    top_items = g.cache.get(rsid, f'listvar_top_{listvar_num}')
-    trend_data = g.cache.get(rsid, f'listvar_trend_{listvar_num}')
-
-    # Resolve the listvar config through the archive-aware helper so this
-    # detail page can fall back to the archive snapshot. Done outside the thread
-    # pool below because it needs the Flask request context (g).
-    if listvar is None:
-        all_listvars, _archive_status = get_legacy_data('listvars')
-        for lv in all_listvars:
-            if lv.get("name") == listvar_name:
-                listvar = lv
-                break
-        if listvar is not None:
-            g.cache.set(rsid, f'listvar_detail_{listvar_num}', listvar)
+    # These keys replace 'listvar_top_N' and 'listvar_trend_N', which were
+    # filled from the wrong dimension ID (variables/listvarN) and so hold
+    # empty results.
+    top_items = g.cache.get(rsid, f'listvariable_top_{listvar_num}')
+    trend_data = g.cache.get(rsid, f'listvariable_trend_{listvar_num}')
 
     tasks = {}
     if top_items is None:
@@ -1629,21 +1704,28 @@ def listvar_detail(listvar_name: str):
                 key = futures[future]
                 try:
                     value = future.result()
-                except Exception:
-                    value = []
+                except Exception as exc:
+                    logger.warning(
+                        "listvar_detail: failed to fetch '%s' for %s — %s",
+                        key, dimension_id, exc,
+                    )
+                    # Not cached, so the next request tries again.
+                    continue
                 if key == 'top_items':
-                    g.cache.set(rsid, f'listvar_top_{listvar_num}', value)
+                    g.cache.set(rsid, f'listvariable_top_{listvar_num}', value)
                     top_items = value
                 elif key == 'trend_data':
-                    g.cache.set(rsid, f'listvar_trend_{listvar_num}', value)
+                    g.cache.set(rsid, f'listvariable_trend_{listvar_num}', value)
                     trend_data = value
 
+    listvar_name = listvar.get('name') or f'List Var {listvar_num}'
     return render_template(
         'listvar_detail.html',
         title=f'{listvar_name}',
-        listvar=listvar or {},
+        listvar=listvar,
         listvar_name=listvar_name,
         listvar_num=listvar_num,
+        has_live=has_live,
         top_items=top_items or [],
         trend_data=trend_data or {},
         rsid=rsid,
@@ -1651,7 +1733,7 @@ def listvar_detail(listvar_name: str):
         active_tab='listvars',
         back_url=url_for('main.listvars'),
         back_label='Back to ListVars Listing',
-        cache_key='listvars'
+        cache_key='dimensions'
     )
 
 
@@ -2227,7 +2309,7 @@ def api_components(dimension_type: str, dimension_id: str):
         'prop':    f'variables/{dimension_id}',
         'evar':    f'variables/{dimension_id}',
         'event':   f'metrics/{dimension_id}',
-        'listvar': f'variables/listvar{dimension_id}',
+        'listvar': f'variables/listvariable{dimension_id}',
     }
     variable_id = variable_id_map.get(dimension_type, f'variables/{dimension_id}')
 
