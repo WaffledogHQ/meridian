@@ -98,6 +98,9 @@ class TestGetDimensions:
             "bindingEvents",
             "merchandisingSyntax",
             "dataType",
+            "attributionModel",
+            "allowedForReporting",
+            "multiValued",
         ):
             assert field in expansion.split(",")
 
@@ -262,6 +265,35 @@ class TestExtractEvarConfig:
         assert config["expiration_type"] == "purchase_event"
         assert config["allocation_type"] == "Linear"
 
+    def test_attribution_model_fills_missing_fields(self):
+        """campaign returns null eVar fields but carries an attributionModel."""
+        dim = {
+            "id": "variables/campaign",
+            "allocationType": None,
+            "expirationType": None,
+            "attributionModel": {
+                "func": "allocation-lastTouch_dim",
+                "expiration": {"func": "allocation-inactivity",
+                               "granularity": "week", "numPeriods": 1},
+            },
+        }
+        config = AdobeAnalyticsV2Service.extract_evar_config(dim)
+        assert config["allocation_type"] == "most_recent_last"
+        assert config["expiration_type"] == "week"
+
+    def test_expansion_fields_win_over_attribution_model(self):
+        dim = {
+            "allocationType": "linear",
+            "expirationType": "day",
+            "attributionModel": {
+                "func": "allocation-lastTouch_dim",
+                "expiration": {"func": "allocation-container", "context": "sessions"},
+            },
+        }
+        config = AdobeAnalyticsV2Service.extract_evar_config(dim)
+        assert config["allocation_type"] == "linear"
+        assert config["expiration_type"] == "day"
+
     def test_empty_dimension_returns_empty_config(self):
         config = AdobeAnalyticsV2Service.extract_evar_config({})
         assert config == {}
@@ -361,3 +393,58 @@ class TestGetMarketingChannels:
         with patch.object(service, "_make_request", return_value=response):
             channels = service.get_marketing_channels("myrsid")
         assert channels == []
+
+
+# ---------------------------------------------------------------------------
+# parse_attribution_model — attributionModel expansion → allocation/expiry
+# ---------------------------------------------------------------------------
+
+class TestParseAttributionModel:
+    parse = staticmethod(AdobeAnalyticsV2Service.parse_attribution_model)
+
+    def test_visit_expiry(self):
+        config = self.parse({
+            "func": "allocation-lastTouch_dim",
+            "expiration": {"func": "allocation-container", "context": "sessions"},
+        })
+        assert config == {"allocation_type": "most_recent_last", "expiration_type": "visit"}
+
+    def test_hit_expiry(self):
+        config = self.parse({
+            "func": "allocation-firstTouch_dim",
+            "expiration": {"func": "allocation-container", "context": "hits"},
+        })
+        assert config == {"allocation_type": "original_value_first", "expiration_type": "hit"}
+
+    def test_one_period_inactivity(self):
+        config = self.parse({
+            "func": "allocation-lastTouch_dim",
+            "expiration": {"func": "allocation-inactivity", "granularity": "week", "numPeriods": 1},
+        })
+        assert config["expiration_type"] == "week"
+
+    def test_multi_day_inactivity_is_custom_days(self):
+        config = self.parse({
+            "func": "allocation-lastTouch_dim",
+            "expiration": {"func": "allocation-inactivity", "granularity": "day", "numPeriods": 30},
+        })
+        assert config["expiration_type"] == "custom"
+        assert config["expiration_custom_days"] == 30
+
+    def test_multi_week_inactivity(self):
+        config = self.parse({
+            "func": "allocation-lastTouch_dim",
+            "expiration": {"func": "allocation-inactivity", "granularity": "week", "numPeriods": 2},
+        })
+        assert config["expiration_type"] == "2 weeks"
+
+    def test_instance_has_no_expiry(self):
+        assert self.parse({"func": "allocation-instance"}) == {"allocation_type": "instance"}
+
+    def test_unknown_func_is_passed_through(self):
+        config = self.parse({"func": "allocation-somethingNew"})
+        assert config == {"allocation_type": "allocation-somethingNew"}
+
+    @pytest.mark.parametrize("model", [None, {}, "text", {"expiration": {}}])
+    def test_missing_or_malformed_model(self, model):
+        assert self.parse(model) == {}

@@ -241,8 +241,8 @@ def get_cached_data(key: str, fetch_func, ttl_hours: float = None, fallback_stal
         raise
 
 
-def get_legacy_data(area: str, fetch_func) -> tuple[list, dict]:
-    """Get API-1.4-derived data with archive fallback.
+def get_legacy_data(area: str) -> tuple[list, dict]:
+    """Get archived API 1.4 data (processing rules, channel rules, listvars).
 
     Thin wrapper around ``LegacyArchiveService.get_with_archive`` — all the
     fallback logic lives in the service. This helper only builds the
@@ -250,16 +250,15 @@ def get_legacy_data(area: str, fetch_func) -> tuple[list, dict]:
     ``get_cached_data`` does.
 
     Args:
-        area:       One of the LegacyArchiveService areas
-                    ('processing_rules', 'channel_rules', 'listvars').
-        fetch_func: Callable that fetches fresh data from API 1.4.
+        area: One of the LegacyArchiveService areas
+              ('processing_rules', 'channel_rules', 'listvars').
 
     Returns:
         (data, status) — status carries state/as_of/source for the
         freshness banner on listing pages.
     """
     archive = LegacyArchiveService(g.cache, get_rsid())
-    data, status = archive.get_with_archive(area, fetch_func)
+    data, status = archive.get_with_archive(area)
 
     if status['state'] == 'stale':
         age = status.get('age')
@@ -1089,6 +1088,11 @@ def core_detail(dimension_id: str):
                     g.cache.set(rsid, f'core_trend_{display_id}', value)
                     trend_data = value
 
+    # Core dimensions such as campaign carry allocation and expiry only in
+    # the attributionModel expansion; extract_evar_config reads it.
+    dimension = dimension.copy() if dimension else {}
+    dimension.update(AdobeAnalyticsV2Service.extract_evar_config(dimension))
+
     # Find classifications for this dimension (dimensions with parent = this dimension's ID)
     classifications = []
     if cached_dimensions:
@@ -1282,7 +1286,6 @@ def evars_export():
 def evar_detail(evar_id: str):
     """Display detail page for a specific eVar"""
     api = get_api_service()
-    api_v14 = get_api_service_v14()
     rsid = get_rsid()
 
     # Normalize evar_id to API format
@@ -1299,10 +1302,6 @@ def evar_detail(evar_id: str):
                     return dim
         return api.get_dimension(rsid, dimension_id)
 
-    def fetch_evar_config():
-        """Fetch eVar configuration from API 1.4 (has allocation, expiration, merchandising)"""
-        return api_v14.get_evar(rsid, display_id)
-
     def fetch_top_items():
         return api.get_top_items(rsid, dimension_id, metric="occurrences", limit=10, days=30)
 
@@ -1311,15 +1310,12 @@ def evar_detail(evar_id: str):
 
     # Quick Win #2: Check cache first, then parallelize needed API calls
     dimension = g.cache.get(rsid, f'evar_detail_{display_id}')
-    evar_config = g.cache.get(rsid, f'evar_config_{display_id}')
     top_items = g.cache.get(rsid, f'evar_top_{display_id}')
     trend_data = g.cache.get(rsid, f'evar_trend_{display_id}')
 
     tasks = {}
     if dimension is None:
         tasks['dimension'] = fetch_dimension
-    if evar_config is None:
-        tasks['evar_config'] = fetch_evar_config
     if top_items is None:
         tasks['top_items'] = fetch_top_items
     if trend_data is None:
@@ -1345,9 +1341,6 @@ def evar_detail(evar_id: str):
                 if key == 'dimension':
                     g.cache.set(rsid, f'evar_detail_{display_id}', value)
                     dimension = value
-                elif key == 'evar_config':
-                    g.cache.set(rsid, f'evar_config_{display_id}', value)
-                    evar_config = value
                 elif key == 'top_items':
                     g.cache.set(rsid, f'evar_top_{display_id}', value)
                     top_items = value
@@ -1355,35 +1348,16 @@ def evar_detail(evar_id: str):
                     g.cache.set(rsid, f'evar_trend_{display_id}', value)
                     trend_data = value
 
-    # Stale fallback for evar_config: if the API 1.4 call failed during this
-    # request, serve whatever is in cache (even if expired) and note it.
-    if evar_config is None:
-        stale_config, stale_age = g.cache.get_stale(rsid, f'evar_config_{display_id}')
-        if stale_config is not None:
-            evar_config = stale_config
-            notice = format_stale_age(stale_age) if stale_age is not None else "eVar config data may be out of date"
-            if not hasattr(g, 'stale_cache_notices'):
-                g.stale_cache_notices = []
-            g.stale_cache_notices.append(notice)
-
     # eVar configuration (allocation, expiration, merchandising, binding
-    # events) now comes from the API 2.0 expansion fields, with a
-    # description-text fallback for cached payloads that predate them.
+    # events) comes from the API 2.0 expansion fields, then attributionModel,
+    # then a description-text fallback for cached payloads that predate them.
     dimension = dimension.copy() if dimension else {}
     dimension.update(AdobeAnalyticsV2Service.extract_evar_config(dimension))
 
-    # Backfill from API 1.4 for anything still missing — notably 'enabled',
-    # which API 2.0 does not expose. Sunset: August 2026.
-    if evar_config:
-        if not dimension.get('expiration_type'):
-            dimension['expiration_type'] = str(evar_config.get('expiration_type', ''))
-        if not dimension.get('expiration_custom_days'):
-            dimension['expiration_custom_days'] = evar_config.get('expiration_custom_days')
-        if not dimension.get('allocation_type'):
-            dimension['allocation_type'] = evar_config.get('allocation_type')
-        dimension.setdefault('merchandising_syntax', evar_config.get('merchandising_syntax'))
-        dimension.setdefault('binding_events', evar_config.get('binding_events'))
-        dimension.setdefault('enabled', evar_config.get('enabled'))
+    # API 2.0 has no "enabled" flag. /dimensions lists only enabled eVars,
+    # so an eVar we found there counts as enabled.
+    if dimension.get('id'):
+        dimension['enabled'] = True
 
     # Find classifications for this eVar (dimensions with parent = this dimension's ID)
     classifications = []
@@ -1509,10 +1483,9 @@ def listvars():
     # ListVar config fields (delimiter, max values) are NOT available in
     # API 2.0. After Adobe retires 1.4 (August 2026) this page serves the
     # long-lived archive snapshot.
-    api = get_api_service_v14()
     rsid = get_rsid()
 
-    raw_data, archive_status = get_legacy_data('listvars', lambda: api.get_list_variables(rsid))
+    raw_data, archive_status = get_legacy_data('listvars')
     data = transform_data(raw_data, LISTVARS_COLUMNS)
 
     return render_listing('ListVars', data, list(LISTVARS_COLUMNS.values()), 'listvars',
@@ -1522,10 +1495,9 @@ def listvars():
 @main_bp.route('/<client>/listvars/export')
 def listvars_export():
     """Export list variables as CSV (API 1.4 only — archive fallback)"""
-    api = get_api_service_v14()
     rsid = get_rsid()
 
-    raw_data, _archive_status = get_legacy_data('listvars', lambda: api.get_list_variables(rsid))
+    raw_data, _archive_status = get_legacy_data('listvars')
     data = transform_data(raw_data, LISTVARS_COLUMNS)
 
     return generate_csv(data, f'{rsid}_listvars.csv')
@@ -1534,7 +1506,6 @@ def listvars_export():
 @main_bp.route('/<client>/listvars/<listvar_name>')
 def listvar_detail(listvar_name: str):
     """Display detail page for a specific list variable"""
-    api_v14 = get_api_service_v14()
     api_v2 = get_api_service()
     rsid = get_rsid()
 
@@ -1560,9 +1531,7 @@ def listvar_detail(listvar_name: str):
     # detail page also survives the API 1.4 sunset. Done outside the thread
     # pool below because it needs the Flask request context (g).
     if listvar is None:
-        all_listvars, _archive_status = get_legacy_data(
-            'listvars', lambda: api_v14.get_list_variables(rsid)
-        )
+        all_listvars, _archive_status = get_legacy_data('listvars')
         for lv in all_listvars:
             if lv.get("name") == listvar_name:
                 listvar = lv
@@ -1615,10 +1584,9 @@ def processing_rules():
     """Display processing rules (API 1.4 only — served from archive after the sunset)"""
     # Processing rules are NOT available in API 2.0. After Adobe retires 1.4
     # (August 2026) this page serves the long-lived archive snapshot.
-    api = get_api_service_v14()
     rsid = get_rsid()
 
-    raw_data, archive_status = get_legacy_data('processing_rules', lambda: api.get_processing_rules(rsid))
+    raw_data, archive_status = get_legacy_data('processing_rules')
     data = transform_data(raw_data, PROCRULES_COLUMNS)
     for row in data:
         row['Conditions'] = format_rule_html(row.get('Conditions', ''))
@@ -1637,10 +1605,9 @@ def processing_rules():
 @main_bp.route('/<client>/processing-rules/export')
 def processing_rules_export():
     """Export processing rules as CSV (API 1.4 only — archive fallback)"""
-    api = get_api_service_v14()
     rsid = get_rsid()
 
-    raw_data, _archive_status = get_legacy_data('processing_rules', lambda: api.get_processing_rules(rsid))
+    raw_data, _archive_status = get_legacy_data('processing_rules')
     data = transform_data(raw_data, PROCRULES_COLUMNS)
 
     return generate_csv(data, f'{rsid}_processing_rules.csv')
@@ -1677,10 +1644,9 @@ def channel_rules():
     """Display marketing channel rules (API 1.4 only — served from archive after the sunset)"""
     # Channel rules are NOT available in API 2.0. After Adobe retires 1.4
     # (August 2026) this page serves the long-lived archive snapshot.
-    api = get_api_service_v14()
     rsid = get_rsid()
 
-    raw_data, archive_status = get_legacy_data('channel_rules', lambda: api.get_marketing_channel_rules(rsid))
+    raw_data, archive_status = get_legacy_data('channel_rules')
     data = transform_data(raw_data, MKTRULES_COLUMNS)
 
     return render_listing(
@@ -1694,10 +1660,9 @@ def channel_rules():
 @main_bp.route('/<client>/channel-rules/export')
 def channel_rules_export():
     """Export channel rules as CSV (API 1.4 only — archive fallback)"""
-    api = get_api_service_v14()
     rsid = get_rsid()
 
-    raw_data, _archive_status = get_legacy_data('channel_rules', lambda: api.get_marketing_channel_rules(rsid))
+    raw_data, _archive_status = get_legacy_data('channel_rules')
     data = transform_data(raw_data, MKTRULES_COLUMNS)
 
     return generate_csv(data, f'{rsid}_channel_rules.csv')
@@ -1998,12 +1963,16 @@ def cache_refresh(cache_key):
     from app.services.cache_warmer import CONFIG_CACHE_KEYS, warm_cache_key
 
     rsid = get_rsid()
+    if cache_key in ARCHIVED_AREAS:
+        # API 1.4 is gone, so a cleared key can't be re-fetched. Copy it into
+        # the archive snapshot first so clearing never loses data.
+        LegacyArchiveService(g.cache, rsid).get_with_archive(cache_key)
     g.cache.clear_key(rsid, cache_key)
 
     if cache_key in CONFIG_CACHE_KEYS:
         app = current_app._get_current_object()
         ctx = app.meridian_clients.get(g.client_slug)
-        warm_cache_key(g.client_slug, rsid, ctx['cache'], ctx['api_v2'], ctx['api_v14'], cache_key)
+        warm_cache_key(g.client_slug, rsid, ctx['cache'], ctx['api_v2'], cache_key)
 
     return redirect(request.referrer or url_for('main.cache_view', client=g.client_slug))
 

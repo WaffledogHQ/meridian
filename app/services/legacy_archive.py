@@ -1,21 +1,23 @@
 """
 Legacy archive service for API-1.4-derived configuration data.
 
-Adobe retires Analytics API 1.4 in August 2026. Three feature areas have no
+Adobe has decommissioned Analytics API 1.4. Three feature areas have no
 API 2.0 replacement: Processing Rules, Marketing Channel Rules, and ListVars.
 
-This service keeps those pages alive past the sunset:
+This service keeps those pages alive:
 
-- While API 1.4 still works, every successful fetch also saves a long-lived
-  "archive snapshot" of the data (under a distinct ``archive_<area>`` cache
-  key that effectively never expires).
-- After the sunset (or any API outage), pages fall back progressively:
+- Data captured while API 1.4 still worked lives in a long-lived "archive
+  snapshot" (under a distinct ``archive_<area>`` cache key that effectively
+  never expires).
+- Pages fall back progressively:
   fresh cache -> stale cache -> archive snapshot -> empty with a clear notice.
 - Admins can import a snapshot manually (paste JSON) if automatic capture
-  never happened or the data needs updating after the sunset.
+  never happened or the data needs updating.
+- ``get_with_archive`` still accepts an optional ``fetch_live`` callable, so a
+  future API 2.0 endpoint for one of these areas can plug straight in.
 
-All decision logic lives here in the service layer; routes only pass a
-``fetch_live`` callable and render whatever comes back.
+All decision logic lives here in the service layer; routes render whatever
+comes back.
 """
 import json
 import logging
@@ -55,7 +57,7 @@ class LegacyArchiveService:
     One instance serves one report suite (the cache namespace)::
 
         archive = LegacyArchiveService(cache, rsid)
-        data, status = archive.get_with_archive('processing_rules', fetch)
+        data, status = archive.get_with_archive('processing_rules')
 
     ``status`` describes where the data came from so templates can show the
     right freshness banner:
@@ -128,12 +130,14 @@ class LegacyArchiveService:
 
     # -- the main entry point ------------------------------------------------
 
-    def get_with_archive(self, area: str, fetch_live) -> tuple[list, dict]:
+    def get_with_archive(self, area: str, fetch_live=None) -> tuple[list, dict]:
         """Get data for a feature area, falling back through cache and archive.
 
         Args:
             area:       One of the keys in ``ARCHIVED_AREAS``.
-            fetch_live: Callable that fetches fresh data from API 1.4.
+            fetch_live: Optional callable that fetches fresh data. ``None``
+                        (the default now that API 1.4 is gone) skips the
+                        live attempt and goes straight to the fallbacks.
 
         Returns:
             (data, status) where status has keys ``state``
@@ -149,6 +153,9 @@ class LegacyArchiveService:
                 'as_of': self._live_key_created(area),
                 'source': 'api',
             }
+
+        if fetch_live is None:
+            return self._fallback(area)
 
         # 2. Cache miss — try the live API. An empty list is a valid result
         #    (a report suite can legitimately have zero listvars).

@@ -282,6 +282,29 @@ class AdobeAnalyticsV2Service:
         self._suite_names[rsid] = rsid
         return rsid
 
+    # Always request the same complete expansion list. Adobe remembers the
+    # expansion set of the first /dimensions call for a report suite, and a
+    # later call asking for a subset can come back without those fields.
+    DIMENSION_EXPANSION = (
+        "tags,allocationType,expirationType,expirationCustomDays,"
+        "bindingEvents,merchandisingSyntax,dataType,"
+        "attributionModel,allowedForReporting,multiValued"
+    )
+
+    # attributionModel "func" → the allocation_type vocabulary API 1.4 used.
+    _ATTRIBUTION_ALLOCATION = {
+        "allocation-lastTouch_dim": "most_recent_last",
+        "allocation-firstTouch_dim": "original_value_first",
+        "allocation-linear_dim": "linear",
+        "allocation-instance": "instance",
+    }
+
+    # attributionModel container contexts → expiration_type.
+    _ATTRIBUTION_CONTAINER_EXPIRY = {
+        "hits": "hit",
+        "sessions": "visit",
+    }
+
     def get_dimensions(self, rsid: str) -> list[dict]:
         """
         Get all dimensions for a report suite
@@ -298,17 +321,12 @@ class AdobeAnalyticsV2Service:
             The extra expansion values add eVar configuration fields
             (``allocationType``, ``expirationType``, ``expirationCustomDays``,
             ``bindingEvents``, ``merchandisingSyntax``, ``dataType``) that Adobe
-            added to API 2.0 ahead of the API 1.4 sunset (August 2026).
+            added to API 2.0 ahead of the API 1.4 sunset (August 2026), plus
+            ``attributionModel``, ``allowedForReporting`` and ``multiValued``.
         """
         result = self._make_request(
             "dimensions",
-            params={
-                "rsid": rsid,
-                "expansion": (
-                    "tags,allocationType,expirationType,expirationCustomDays,"
-                    "bindingEvents,merchandisingSyntax,dataType"
-                ),
-            }
+            params={"rsid": rsid, "expansion": self.DIMENSION_EXPANSION},
         )
 
         # API returns array directly
@@ -552,6 +570,64 @@ class AdobeAnalyticsV2Service:
 
         return result
 
+    @classmethod
+    def parse_attribution_model(cls, model: dict | None) -> dict:
+        """Turn an ``attributionModel`` expansion value into allocation/expiry.
+
+        Examples from a live report suite::
+
+            {"func": "allocation-lastTouch_dim",
+             "expiration": {"func": "allocation-container", "context": "sessions"}}
+            → allocation ``most_recent_last``, expiration ``visit``
+
+            {"func": "allocation-lastTouch_dim",
+             "expiration": {"func": "allocation-inactivity",
+                            "granularity": "week", "numPeriods": 1}}
+            → allocation ``most_recent_last``, expiration ``week``
+
+            {"func": "allocation-instance"}
+            → allocation ``instance`` (no expiration)
+
+        Unknown ``func`` values are returned as-is so the page still shows
+        something rather than nothing.
+
+        Returns:
+            Dict with any of ``allocation_type``, ``expiration_type`` and
+            ``expiration_custom_days``.
+        """
+        if not isinstance(model, dict) or not model.get("func"):
+            return {}
+
+        func = model["func"]
+        config = {"allocation_type": cls._ATTRIBUTION_ALLOCATION.get(func, func)}
+
+        expiration = model.get("expiration")
+        if not isinstance(expiration, dict):
+            return config
+
+        exp_func = expiration.get("func")
+        if exp_func == "allocation-container":
+            context = expiration.get("context")
+            if context:
+                config["expiration_type"] = cls._ATTRIBUTION_CONTAINER_EXPIRY.get(context, context)
+        elif exp_func == "allocation-inactivity":
+            granularity = expiration.get("granularity")
+            periods = expiration.get("numPeriods") or 1
+            if granularity == "day":
+                if periods == 1:
+                    config["expiration_type"] = "day"
+                else:
+                    config["expiration_type"] = "custom"
+                    config["expiration_custom_days"] = periods
+            elif granularity:
+                config["expiration_type"] = (
+                    granularity if periods == 1 else f"{periods} {granularity}s"
+                )
+        elif exp_func:
+            config["expiration_type"] = exp_func
+
+        return config
+
     @staticmethod
     def extract_evar_config(dim: dict) -> dict:
         """Extract eVar configuration fields from a raw 2.0 dimension.
@@ -563,9 +639,10 @@ class AdobeAnalyticsV2Service:
         ``merchandising_last``, expiration ``day`` with ``expirationCustomDays``
         30), so the mapping is a plain camelCase → snake_case rename.
 
-        Falls back to :meth:`parse_description_metadata` (structured text in
-        the description field) for older cached payloads fetched before the
-        expansion parameter was added.
+        Then falls back to the ``attributionModel`` expansion (which also
+        covers core dimensions such as ``campaign``, where the eVar fields are
+        null), and finally to :meth:`parse_description_metadata` (structured
+        text in the description field) for older cached payloads.
 
         Args:
             dim: A raw dimension dict from the API (or cache).
@@ -587,6 +664,19 @@ class AdobeAnalyticsV2Service:
             config["merchandising_syntax"] = dim.get("merchandisingSyntax")
         if dim.get("bindingEvents"):
             config["binding_events"] = dim.get("bindingEvents")
+
+        # attributionModel fills the gaps (campaign, product and other core
+        # dimensions return null eVar fields but do carry a model).
+        if "allocation_type" not in config or "expiration_type" not in config:
+            modelled = AdobeAnalyticsV2Service.parse_attribution_model(
+                dim.get("attributionModel")
+            )
+            if "allocation_type" not in config and modelled.get("allocation_type"):
+                config["allocation_type"] = modelled["allocation_type"]
+            if "expiration_type" not in config and modelled.get("expiration_type"):
+                config["expiration_type"] = modelled["expiration_type"]
+                if modelled.get("expiration_custom_days"):
+                    config["expiration_custom_days"] = modelled["expiration_custom_days"]
 
         # Fallback for cached payloads that predate the expansion fields.
         if "allocation_type" not in config or "expiration_type" not in config:

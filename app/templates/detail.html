@@ -70,6 +70,7 @@
                                 {% elif allocation == 'linear_to_items' %}Linear (to Items)
                                 {% elif allocation == 'merchandising_last' %}Merchandising (Last)
                                 {% elif allocation == 'merchandising_first' %}Merchandising (First)
+                                {% elif allocation == 'instance' %}Instance (Hit Only)
                                 {% elif allocation %}{{ allocation }}
                                 {% else %}N/A
                                 {% endif %}
@@ -97,6 +98,12 @@
                                 {% endif %}
                             </td>
                         </tr>
+                        {% if dimension.get('allowedForReporting') is not none %}
+                        <tr>
+                            <th>Reportable</th>
+                            <td>{{ 'Yes' if dimension.get('allowedForReporting') else 'No' }}</td>
+                        </tr>
+                        {% endif %}
                         <tr>
                             <th>Enable Merchandising</th>
                             <td>
