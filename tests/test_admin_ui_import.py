@@ -15,6 +15,7 @@ structure of real saved pages, but every rule and ID is made up and no
 session tokens are included.
 """
 import io
+import re
 from pathlib import Path
 
 import pytest
@@ -501,3 +502,43 @@ class TestArchiveImportRoute:
         assert 'id="page-drop"' in body
         assert "webkitdirectory" in body
         assert 'name="page_file"' in body and "multiple" in body
+
+
+class TestDashboardTiles:
+    """Processing Rules and ListVars tiles count archived data (#104)."""
+
+    @staticmethod
+    def _tile(body, label):
+        """The visible words of the dashboard tile titled ``label``."""
+        for card in body.split('<a href=')[1:]:
+            words = re.sub(r'<[^>]+>', ' ', card.split('>', 1)[1].split('</a>', 1)[0]).split()
+            if label.split()[0] in words[:8]:
+                return words
+        raise AssertionError(f'no {label} tile')
+
+    def test_archived_areas_are_counted_not_pending(self, client, cache):
+        archive = LegacyArchiveService(cache, RSID)
+        archive.save_snapshot('processing_rules', [
+            {'title': f'S{i}', 'rules': 'r', 'actions': 'a'} for i in range(5)])
+        archive.save_snapshot('listvars', [{'id': 1, 'name': 'Promos'}, {'id': 2, 'name': 'Tags'}])
+
+        body = client.get('/acme/overview').get_data(as_text=True)
+
+        assert self._tile(body, 'Processing Rules') == [
+            '5', 'Processing', 'Rules', 'active', 'rule', 'sections']
+        assert self._tile(body, 'ListVars')[:4] == ['ListVars', '66.7%', '2', '/']
+
+    def test_nothing_archived_is_pending(self, client):
+        body = client.get('/acme/overview').get_data(as_text=True)
+
+        assert 'Pending' in self._tile(body, 'Processing Rules')
+        assert 'Pending' in self._tile(body, 'ListVars')
+
+    def test_listvars_fall_back_to_api_2_dimensions(self, client, cache):
+        cache.set(RSID, 'dimensions', [
+            {'id': 'variables/listvariable1'}, {'id': 'variables/listvariable1.class'},
+            {'id': 'variables/evar1'}])
+
+        tile = self._tile(client.get('/acme/overview').get_data(as_text=True), 'ListVars')
+
+        assert tile[:4] == ['ListVars', '33.3%', '1', '/']

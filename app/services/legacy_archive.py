@@ -189,20 +189,39 @@ class LegacyArchiveService:
             'source': 'api',
         }
 
+    @staticmethod
+    def _stale_wins(stale_created: str | None, snapshot: dict | None) -> bool:
+        """True if an expired live copy should be served instead of the archive.
+
+        Only when it is strictly newer (#105): API 1.4 is gone, so a newer
+        snapshot can only come from an import, and that must not be hidden
+        by a leftover copy from before the sunset. A copy with no timestamp
+        loses to a snapshot.
+        """
+        if snapshot is None:
+            return True
+        try:
+            return (datetime.fromisoformat(stale_created)
+                    > datetime.fromisoformat(snapshot.get('captured_at')))
+        except (TypeError, ValueError):
+            return False
+
     def _fallback(self, area: str) -> tuple[list, dict]:
-        """Serve stale cache, then the archive, then an empty list."""
-        # 3. Expired-but-present cache.
+        """Serve the newer of stale cache and the archive, else an empty list."""
+        snapshot = self.get_snapshot(area)
+
+        # 3. Expired-but-present cache, unless the archive is newer.
         stale_value, age = self.cache.get_stale(self.rsid, area)
-        if stale_value is not None:
+        stale_created = self._live_key_created(area)
+        if stale_value is not None and self._stale_wins(stale_created, snapshot):
             return stale_value, {
                 'state': 'stale',
-                'as_of': self._live_key_created(area),
+                'as_of': stale_created,
                 'source': 'api',
                 'age': age,
             }
 
         # 4. Long-lived archive snapshot.
-        snapshot = self.get_snapshot(area)
         if snapshot is not None:
             return snapshot['data'], {
                 'state': 'archived',
@@ -246,6 +265,7 @@ class LegacyArchiveService:
         if not self.save_snapshot(area, rows, source='manual'):
             return False, (f"Couldn't save the {label} archive: the cache file "
                            "can't be read. Nothing was changed; see the log.")
+        self._drop_live_copy(area)
         return True, f"Imported {self._count(area, rows)} into the {label} archive."
 
     def import_admin_page(self, area: str, html: str) -> tuple[bool, str]:
@@ -295,8 +315,17 @@ class LegacyArchiveService:
         if not self.save_snapshot(area, rows, source='admin-ui'):
             return False, (f"Couldn't save the {label} archive: the cache file "
                            "can't be read. Nothing was changed; see the log.")
+        self._drop_live_copy(area)
         return True, (f"Imported {self._count(area, rows)} into the {label} archive "
                       "from the admin UI page.")
+
+    def _drop_live_copy(self, area: str) -> None:
+        """Delete the live cache key after an import (#105).
+
+        The import is now the newest data for the area. A leftover copy from
+        API 1.4 would otherwise compete with it, and nothing can refresh it.
+        """
+        self.cache.clear_key(self.rsid, area)
 
     @staticmethod
     def _count(area: str, rows: list) -> str:
@@ -344,16 +373,16 @@ class LegacyArchiveService:
                 'source': 'api',
             }
 
-        if key_info:
-            # Live key exists but has expired — pages would still serve it
-            # via the stale fallback if the API is down.
+        snapshot = self.get_snapshot(area)
+        if key_info and self._stale_wins(key_info.get('created'), snapshot):
+            # Live key exists but has expired — pages still serve it via the
+            # stale fallback while it is newer than the archive.
             return {
                 'state': 'stale',
                 'as_of': key_info.get('created'),
                 'source': 'api',
             }
 
-        snapshot = self.get_snapshot(area)
         if snapshot is not None:
             return {
                 'state': 'archived',

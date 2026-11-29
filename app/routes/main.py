@@ -950,6 +950,12 @@ def _relative_time(iso_str):
         return ''
 
 
+def _legacy_rows(archive, area):
+    """(rows, status) for an archived area, with rows None when nothing exists."""
+    rows, status = archive.get_with_archive(area)
+    return (None if status['state'] == 'unavailable' else rows), status
+
+
 @main_bp.route('/<client>/')
 @main_bp.route('/<client>/overview')
 def overview():
@@ -960,8 +966,11 @@ def overview():
     # Keep raw values (None = not yet cached) to track per-stat availability
     _dimensions_raw        = g.cache.get(rsid, 'dimensions')
     _events_raw            = g.cache.get(rsid, 'events')
-    _listvars_raw          = g.cache.get(rsid, 'listvars')
-    _processing_rules_raw  = g.cache.get(rsid, 'processing_rules')
+    # Processing rules and listvars can only come from the archive or an
+    # older cached copy now (#104); None = neither exists.
+    archive = LegacyArchiveService(g.cache, rsid)
+    _listvars_raw, _ = _legacy_rows(archive, 'listvars')
+    _processing_rules_raw, _ = _legacy_rows(archive, 'processing_rules')
     _marketing_channels_raw = g.cache.get(rsid, 'marketing_channels')
     _segments_raw          = g.cache.get(rsid, 'segments')
     _calc_metrics_raw      = g.cache.get(rsid, 'calculated_metrics')
@@ -973,6 +982,11 @@ def overview():
     listvars           = _listvars_raw or []
     segments           = _segments_raw or []
     calc_metrics       = _calc_metrics_raw or []
+
+    # Without an archive, count the list variables API 2.0 reports.
+    if _listvars_raw is None and _dimensions_raw is not None:
+        _listvars_raw = [d for d in _dimensions_raw if _LISTVAR_DIM_RE.match(d.get('id', ''))]
+        listvars = _listvars_raw
 
     # Count configured eVars and props (exclude classifications which have a dot in the id)
     evars = [
@@ -1036,7 +1050,6 @@ def overview():
     # Freshness of API-1.4-derived data (processing rules, channel rules,
     # listvars). get_status only reads cache files, preserving this page's
     # no-API-calls contract.
-    archive = LegacyArchiveService(g.cache, rsid)
     legacy_status = {}
     for area, area_config in ARCHIVED_AREAS.items():
         status = archive.get_status(area)

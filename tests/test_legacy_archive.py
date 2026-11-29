@@ -185,6 +185,67 @@ class TestGetWithArchive:
             archive.get_with_archive(AREA, fetch_live)
 
 
+
+class TestNewerDataWins:
+    """An expired live copy and the archive: the newer one is served (#105)."""
+
+    OLD_ROWS = [dict(SAMPLE_ROWS[0], title="From API 1.4")]
+
+    def _stale_copy(self, cache, created):
+        cache.set(RSID, AREA, self.OLD_ROWS)
+        metadata = cache._load_metadata(RSID)
+        metadata['keys'][AREA].update(created=created, ttl_hours=24)
+        cache._save_metadata(RSID, metadata)
+
+    def test_newer_archive_beats_older_stale_copy(self, archive, cache):
+        self._stale_copy(cache, '2026-08-12T17:21:45')
+        archive.save_snapshot(AREA, SAMPLE_ROWS, source='admin-ui',
+                              captured_at='2026-11-29T23:10:49')
+
+        data, status = archive.get_with_archive(AREA)
+
+        assert data == SAMPLE_ROWS
+        assert status['state'] == 'archived'
+        assert status['source'] == 'admin-ui'
+        assert archive.get_status(AREA)['state'] == 'archived'
+
+    def test_newer_stale_copy_beats_older_archive(self, archive, cache):
+        archive.save_snapshot(AREA, SAMPLE_ROWS, source='manual',
+                              captured_at='2026-07-01T12:00:00')
+        self._stale_copy(cache, '2026-08-12T17:21:45')
+
+        data, status = archive.get_with_archive(AREA)
+
+        assert data == self.OLD_ROWS
+        assert status['state'] == 'stale'
+        assert archive.get_status(AREA)['state'] == 'stale'
+
+    def test_same_fetch_is_served_from_the_archive(self, archive, cache):
+        """Before the sunset every fetch was archived with its own timestamp."""
+        self._stale_copy(cache, '2026-08-12T17:21:45')
+        archive.save_snapshot(AREA, SAMPLE_ROWS, captured_at='2026-08-12T17:21:45')
+
+        assert archive.get_with_archive(AREA)[1]['state'] == 'archived'
+
+    def test_import_deletes_the_live_copy(self, archive, cache):
+        self._stale_copy(cache, '2026-08-12T17:21:45')
+
+        ok, _ = archive.import_snapshot(AREA, json.dumps(SAMPLE_ROWS))
+
+        assert ok
+        assert cache.get_stale(RSID, AREA)[0] is None
+        assert archive.get_with_archive(AREA)[0] == SAMPLE_ROWS
+        assert archive.get_status(AREA)['source'] == 'manual'
+
+    def test_rejected_import_keeps_the_live_copy(self, archive, cache):
+        self._stale_copy(cache, '2026-08-12T17:21:45')
+
+        ok, _ = archive.import_snapshot(AREA, '[]')
+
+        assert not ok
+        assert cache.get_stale(RSID, AREA)[0] == self.OLD_ROWS
+
+
 class TestImportSnapshot:
     def test_valid_import(self, archive):
         ok, message = archive.import_snapshot(AREA, json.dumps(SAMPLE_ROWS))

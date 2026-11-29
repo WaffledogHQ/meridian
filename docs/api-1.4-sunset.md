@@ -84,13 +84,19 @@ For the three areas with no 2.0 replacement, `LegacyArchiveService`
   full clear, every archive must be re-imported fresh via `/<client>/archive`.
   Both Clear Cache buttons ask for confirmation first, and the Cache page
   then shows a re-import notice.
-- Page fallback order: fresh cache → stale cache → archive snapshot → empty
-  listing with a notice. Never an error page.
+- Page fallback order: fresh cache → the newer of stale cache and archive
+  snapshot → empty listing with a notice. Never an error page. Old cached
+  copies from API 1.4 can't hide a newer import (#105), and a successful
+  import deletes the area's live cache key.
 - Banners on listing pages show the state: a blue "frozen as of `<date>`"
   banner when serving the archive, a red banner with an import link when
   nothing exists.
 - The Overview page shows per-area freshness badges
   (Fresh / Stale / Frozen / Unavailable).
+- The Overview page's Processing Rules and ListVars tiles count the same
+  data the pages show, and say Pending only when there is none (#104).
+  Without a ListVars archive, the tile counts the list variables in the
+  cached API 2.0 dimensions.
 
 ## Admin: import from the Adobe admin UI
 
