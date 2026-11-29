@@ -34,71 +34,51 @@ CONFIG_CACHE_KEYS = {
 }
 
 
-def warm_cache_key(client_slug: str, rsid: str, cache: CacheService, api_v2, api_v14, cache_key: str):
+def warm_cache_key(client_slug: str, rsid: str, cache: CacheService, api_v2, cache_key: str):
     """Fetch and cache a single configuration key for one client.
 
-    The fetch logic is split across two API versions:
+    Only API 2.0 keys are fetched: dimensions, events, segments, calculated
+    metrics and marketing channels. Clients without API 2.0 (``api_v2`` is
+    ``None``) are skipped.
 
-    - **API 1.4** (always available): processing rules, marketing channel
-      rules, and list variables.  These endpoints are not exposed in API 2.0
-      (Adobe retires API 1.4 in August 2026).
-    - **API 2.0** (when ``api_v2`` is not None): dimensions, events, segments,
-      calculated metrics, and marketing channels.  For clients configured for
-      API 1.4 only, marketing channels fall back to the 1.4 fetch and the
-      rest are skipped, since the service object will be ``None``.
+    Processing rules, marketing channel rules and list variables (the
+    ``ARCHIVED_AREAS``) came from API 1.4, which Adobe has decommissioned.
+    There is nothing to fetch for them; warming only copies any data still in
+    the live cache into the long-lived archive snapshot.
 
     If the key is already fresh in cache, ``get_or_set`` returns the cached
     value immediately without making an API call.
-
-    Keys backed exclusively by API 1.4 (the ``ARCHIVED_AREAS``) are warmed
-    through ``LegacyArchiveService`` instead, so every successful warm also
-    refreshes the long-lived archive snapshot that keeps those pages alive
-    after Adobe retires API 1.4 in August 2026. When the API is unreachable
-    the warm logs the fallback state instead of an exception, and the
-    archive is left intact.
 
     Args:
         client_slug: Client identifier used only for log messages.
         rsid:        Report suite ID used as the cache namespace.
         cache:       The client's ``CacheService`` instance.
         api_v2:      ``AdobeAnalyticsV2Service`` instance, or ``None``.
-        api_v14:     ``AdobeAnalyticsService`` (API 1.4) instance.
         cache_key:   One of the keys listed in ``CONFIG_CACHE_KEYS``.
     """
-    # Keys that rely on API 1.4 — always populated regardless of API version.
+    if cache_key in ARCHIVED_AREAS:
+        _data, status = LegacyArchiveService(cache, rsid).get_with_archive(cache_key)
+        logger.info("[%s] Checked archived key '%s' (state=%s)",
+                    client_slug, cache_key, status['state'])
+        return
+
+    if api_v2 is None:
+        return
     fetch_map = {
-        'processing_rules':    lambda: api_v14.get_processing_rules(rsid),
-        'channel_rules':       lambda: api_v14.get_marketing_channel_rules(rsid),
-        'marketing_channels':  lambda: api_v14.get_marketing_channels(rsid),
-        'listvars':            lambda: api_v14.get_list_variables(rsid),
+        'dimensions':         lambda: api_v2.get_dimensions(rsid),
+        'events':             lambda: api_v2.get_success_events(rsid),
+        'segments':           lambda: api_v2.get_segments(rsid),
+        'calculated_metrics': lambda: api_v2.get_calculated_metrics(rsid),
+        'marketing_channels': lambda: api_v2.get_marketing_channels(rsid),
     }
-    if api_v2 is not None:
-        # Keys that rely on API 2.0 — only added when the client uses OAuth2.
-        # marketing_channels overrides the 1.4 default above now that the
-        # 2.0 endpoint covers the same data.
-        fetch_map.update({
-            'dimensions':         lambda: api_v2.get_dimensions(rsid),
-            'events':             lambda: api_v2.get_success_events(rsid),
-            'segments':           lambda: api_v2.get_segments(rsid),
-            'calculated_metrics': lambda: api_v2.get_calculated_metrics(rsid),
-            'marketing_channels': lambda: api_v2.get_marketing_channels(rsid),
-        })
 
     fetch_func = fetch_map.get(cache_key)
     if not fetch_func:
         return
 
     try:
-        if cache_key in ARCHIVED_AREAS:
-            # Warm through the archive service so the snapshot stays current
-            # while API 1.4 still works (and survives once it doesn't).
-            archive = LegacyArchiveService(cache, rsid)
-            _data, status = archive.get_with_archive(cache_key, fetch_func)
-            logger.info("[%s] Warmed cache key '%s' (state=%s)",
-                        client_slug, cache_key, status['state'])
-        else:
-            cache.get_or_set(rsid, cache_key, fetch_func, ttl_hours=CONFIG_TTL_HOURS)
-            logger.info("[%s] Warmed cache key '%s'", client_slug, cache_key)
+        cache.get_or_set(rsid, cache_key, fetch_func, ttl_hours=CONFIG_TTL_HOURS)
+        logger.info("[%s] Warmed cache key '%s'", client_slug, cache_key)
     except Exception:
         logger.exception("[%s] Failed to warm cache key '%s'", client_slug, cache_key)
 
@@ -113,12 +93,11 @@ def warm_client(app, client_slug: str):
 
         rsid    = ctx['config']['AW_REPORTSUITE_ID']
         api_v2  = ctx['api_v2']
-        api_v14 = ctx['api_v14']
         cache   = ctx['cache']
 
         logger.info("[%s] Starting cache warm (rsid: %s)", client_slug, rsid)
         for key in CONFIG_CACHE_KEYS:
-            warm_cache_key(client_slug, rsid, cache, api_v2, api_v14, key)
+            warm_cache_key(client_slug, rsid, cache, api_v2, key)
         logger.info("[%s] Cache warm complete", client_slug)
 
 

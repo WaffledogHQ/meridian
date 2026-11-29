@@ -155,6 +155,27 @@ class TestGetWithArchive:
         assert data == []
         assert status['state'] == 'unavailable'
 
+    def test_no_fetch_skips_live_and_serves_archive(self, archive):
+        """With API 1.4 gone, routes pass no fetch function at all."""
+        archive.save_snapshot(AREA, SAMPLE_ROWS, source='api')
+
+        data, status = archive.get_with_archive(AREA)
+        assert data == SAMPLE_ROWS
+        assert status['state'] == 'archived'
+
+    def test_no_fetch_serves_stale_cache(self, archive, cache):
+        cache.set(RSID, AREA, SAMPLE_ROWS)
+        _expire_key(cache, AREA)
+
+        data, status = archive.get_with_archive(AREA)
+        assert data == SAMPLE_ROWS
+        assert status['state'] == 'stale'
+
+    def test_no_fetch_and_no_data_is_unavailable(self, archive):
+        data, status = archive.get_with_archive(AREA)
+        assert data == []
+        assert status['state'] == 'unavailable'
+
     def test_non_request_errors_propagate(self, archive):
         """Only API/network failures trigger the fallback chain — code bugs raise."""
         def fetch_live():
