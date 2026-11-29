@@ -42,6 +42,7 @@ from flask import Blueprint, render_template, current_app, Response, request, js
 
 import requests
 from markupsafe import Markup, escape
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from app.services.admin_ui_import import ADMIN_PAGE_LABELS
 from app.services.adobe_analytics_v2 import AdobeAnalyticsV2Service
@@ -2116,8 +2117,17 @@ def archive_import():
     in LegacyArchiveService; this route only passes the form fields through
     and re-renders the page with the outcome message.
     """
-    area = request.form.get('area', '')
-    page_file = request.files.get('page_file')
+    try:
+        area = request.form.get('area', '')
+        page_file = request.files.get('page_file')
+    except RequestEntityTooLarge:
+        # Raised while parsing the body when it exceeds MAX_CONTENT_LENGTH.
+        limit_mb = current_app.config['MAX_CONTENT_LENGTH'] // (1024 * 1024)
+        return _render_archive_page(
+            message=f"That upload is too large. The limit is {limit_mb} MB; "
+                    "a saved admin UI page is normally under 10 MB.",
+            message_ok=False,
+        )
 
     archive = LegacyArchiveService(g.cache, get_rsid())
     if page_file and page_file.filename:

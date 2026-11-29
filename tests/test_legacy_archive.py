@@ -190,7 +190,7 @@ class TestImportSnapshot:
         ok, message = archive.import_snapshot(AREA, json.dumps(SAMPLE_ROWS))
 
         assert ok is True
-        assert "1 rows" in message
+        assert "Imported 1 row into" in message
         snapshot = archive.get_snapshot(AREA)
         assert snapshot['data'] == SAMPLE_ROWS
         assert snapshot['source'] == 'manual'

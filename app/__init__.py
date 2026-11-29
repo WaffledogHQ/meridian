@@ -134,6 +134,12 @@ def create_app():
     if session_secret:
         app.secret_key = session_secret
 
+    # Cap request bodies. The largest saved admin UI page seen so far (#100)
+    # is about 9 MB, so 32 MB leaves room while stopping a stray huge upload
+    # from being read into memory. Larger requests get 413, which the archive
+    # import route turns into a message.
+    app.config['MAX_CONTENT_LENGTH'] = 32 * 1024 * 1024
+
     # Git info for footer display
     git_info = get_git_info()
     app.config['GIT_BRANCH'] = git_info.get('branch')

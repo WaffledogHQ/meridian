@@ -237,7 +237,7 @@ class LegacyArchiveService:
 
         self.save_snapshot(area, rows, source='manual')
         label = ARCHIVED_AREAS[area]['label']
-        return True, f"Imported {len(rows)} rows into the {label} archive."
+        return True, f"Imported {self._count(area, rows)} into the {label} archive."
 
     def import_admin_page(self, area: str, html: str) -> tuple[bool, str]:
         """Validate and store rules parsed from a saved admin UI page (#100).
@@ -284,7 +284,16 @@ class LegacyArchiveService:
 
         self.save_snapshot(area, rows, source='admin-ui')
         label = ARCHIVED_AREAS[area]['label']
-        return True, f"Imported {len(rows)} rows into the {label} archive from the admin UI page."
+        return True, (f"Imported {self._count(area, rows)} into the {label} archive "
+                      "from the admin UI page.")
+
+    @staticmethod
+    def _count(area: str, rows: list) -> str:
+        """'19 rule sets' / '1 row': channel rules are stored one row per
+        rule set, but the Channel Rules page lists one row per condition, so
+        "rows" would disagree with what that page shows."""
+        noun = 'rule set' if area == 'channel_rules' else 'row'
+        return f"{len(rows)} {noun}{'' if len(rows) == 1 else 's'}"
 
     @staticmethod
     def _row_problem(area: str, rows: list) -> str | None:

@@ -377,11 +377,23 @@ class TestArchiveImportRoute:
         assert "imported from the admin UI" in listing
 
     def test_upload_imports_channel_rules(self, client, channel_page):
-        self._upload(client, "channel_rules", channel_page)
+        resp = self._upload(client, "channel_rules", channel_page)
 
+        assert "Imported 2 rule sets" in resp.get_data(as_text=True)
         listing = client.get("/acme/channel-rules").get_data(as_text=True)
         assert "external_referring_root_domain" in listing
         assert "example.org" in listing
+
+    def test_oversized_upload_is_refused_with_a_message(self, client, proc_page):
+        client.application.config["MAX_CONTENT_LENGTH"] = 1024
+
+        resp = self._upload(client, "processing_rules", proc_page)
+
+        body = resp.get_data(as_text=True)
+        assert resp.status_code == 200
+        assert "alert-danger" in body
+        assert "too large" in body
+        assert client.get("/acme/processing-rules").get_data(as_text=True).count("Set pageName in eVar20") == 0
 
     def test_rejected_upload_shows_the_reason(self, client, channel_page):
         body = self._upload(client, "processing_rules", channel_page).get_data(as_text=True)
@@ -395,4 +407,4 @@ class TestArchiveImportRoute:
             "payload": '[{"name": "List One"}]',
         })
 
-        assert "Imported 1 rows" in resp.get_data(as_text=True)
+        assert "Imported 1 row into" in resp.get_data(as_text=True)

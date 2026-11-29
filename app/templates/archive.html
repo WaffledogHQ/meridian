@@ -83,8 +83,9 @@
         </ol>
         <p class="text-muted small">
             The page is checked before anything is saved: it must be the page for the
-            selected area and for report suite <code>{{ rsid }}</code>. If it isn't, or
-            no rules can be read from it, the current snapshot is kept.
+            selected area and, when the page names its report suite, for
+            <code>{{ rsid }}</code>. If it isn't, or no rules can be read from it, the
+            current snapshot is kept.
         </p>
         <form method="POST" action="/{{ client_slug }}/archive/import" enctype="multipart/form-data">
             <div class="mb-3" style="max-width: 320px;">

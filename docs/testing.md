@@ -10,7 +10,7 @@ Meridian uses **pytest** for automated testing. The suite focuses on the service
 
 | Metric | Value |
 |--------|-------|
-| Total tests | 266 |
+| Total tests | 267 |
 | Test modules | 14 |
 | External dependencies required | None |
 | Network calls made | None |
