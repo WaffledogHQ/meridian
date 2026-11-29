@@ -24,7 +24,11 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 # Keys that must be present for a client config to be considered valid.
-REQUIRED_KEYS = {'AW_REPORTSUITE_ID', 'API_VERSION'}
+REQUIRED_KEYS = {'AW_REPORTSUITE_ID'}
+
+# API 2.0 is the only supported API. API 1.4 has been decommissioned, so
+# API_VERSION is obsolete; any other value is overridden with a warning.
+SUPPORTED_API_VERSION = '2.0'
 
 
 def get_secrets_dir() -> Path:
@@ -81,6 +85,15 @@ def load_clients() -> dict[str, dict[str, Any]]:
                 client_slug, sorted(missing),
             )
             continue
+
+        api_version = str(config.get('API_VERSION', SUPPORTED_API_VERSION))
+        if api_version != SUPPORTED_API_VERSION:
+            logger.warning(
+                "Client config '%s' sets API_VERSION '%s', but API 1.4 has been "
+                "decommissioned — using API 2.0. Remove API_VERSION from the config.",
+                client_slug, api_version,
+            )
+        config['API_VERSION'] = SUPPORTED_API_VERSION
 
         clients[client_slug] = config
         logger.info("Loaded client: %s  (rsid: %s)", client_slug, config.get('AW_REPORTSUITE_ID'))

@@ -50,17 +50,18 @@ def check_config():
             errors.append(f"{config_file.name}: {e}")
             continue
 
-        api_version = config.get('API_VERSION', '2.0')
-        if api_version == '2.0':
-            required_keys = base_required + ['CLIENT_ID', 'CLIENT_SECRET', 'ORGANIZATION_ID', 'AW_USERNAME', 'AW_SECRET']
-        else:
-            required_keys = base_required + ['AW_USERNAME', 'AW_SECRET']
+        # API 1.4 is decommissioned: every client uses API 2.0 (OAuth2).
+        # Leftover AW_USERNAME / AW_SECRET / API_V14_TIMEOUT keys are ignored.
+        required_keys = base_required + ['CLIENT_ID', 'CLIENT_SECRET', 'ORGANIZATION_ID']
+        if str(config.get('API_VERSION', '2.0')) != '2.0':
+            errors.append(f"{config_file.stem}: API_VERSION '{config['API_VERSION']}' is "
+                          f"obsolete — API 2.0 will be used; remove the key")
 
         missing = [k for k in required_keys if not config.get(k)]
         if missing:
             errors.append(f"{config_file.stem}: missing {', '.join(missing)}")
         else:
-            valid_clients.append(f"{config_file.stem} (API {api_version})")
+            valid_clients.append(config_file.stem)
 
     if errors:
         for err in errors:
