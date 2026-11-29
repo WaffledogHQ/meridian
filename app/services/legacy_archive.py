@@ -11,8 +11,9 @@ This service keeps those pages alive:
   never expires).
 - Pages fall back progressively:
   fresh cache -> stale cache -> archive snapshot -> empty with a clear notice.
-- Admins can import a snapshot manually (paste JSON) if automatic capture
-  never happened or the data needs updating.
+- Admins can import a snapshot manually (paste JSON, or upload a page saved
+  from the Adobe admin UI for processing rules and channel rules) if
+  automatic capture never happened or the data needs updating.
 - ``get_with_archive`` still accepts an optional ``fetch_live`` callable, so a
   future API 2.0 endpoint for one of these areas can plug straight in.
 
@@ -25,6 +26,13 @@ from datetime import datetime
 
 import requests
 
+from app.services.admin_ui_import import (
+    ADMIN_PAGE_LABELS,
+    AdminPageError,
+    detect_page,
+    page_rsid,
+    parse_admin_page,
+)
 from app.services.cache import CacheService, CONFIG_TTL_HOURS
 
 logger = logging.getLogger(__name__)
@@ -85,7 +93,8 @@ class LegacyArchiveService:
         Args:
             area:        One of the keys in ``ARCHIVED_AREAS``.
             data:        The formatted row list (same shape as the live cache key).
-            source:      'api' for automatic capture, 'manual' for imports.
+            source:      'api' for automatic capture, 'manual' for JSON imports,
+                         'admin-ui' for saved admin UI pages.
             captured_at: ISO timestamp of when the data was *fetched* (not when
                          it was copied). Defaults to now.
         """
@@ -142,7 +151,7 @@ class LegacyArchiveService:
         Returns:
             (data, status) where status has keys ``state``
             ('fresh' | 'stale' | 'archived' | 'unavailable'), ``as_of``
-            (ISO timestamp or None) and ``source`` ('api' | 'manual' | None).
+            (ISO timestamp or None) and ``source`` ('api' | 'manual' | 'admin-ui' | None).
         """
         # 1. Unexpired live cache — also keep the archive up to date.
         live = self.cache.get(self.rsid, area)
@@ -221,24 +230,80 @@ class LegacyArchiveService:
 
         if not isinstance(rows, list):
             return False, "Expected a JSON list of row objects (e.g. [{...}, {...}])."
-        if len(rows) == 0:
-            return False, "The list is empty — nothing to import."
 
-        required = ARCHIVED_AREAS[area]['required_keys']
-        for index, row in enumerate(rows):
-            if not isinstance(row, dict):
-                return False, f"Row {index + 1} is not an object."
-            missing = [key for key in required if key not in row]
-            if missing:
-                return False, (
-                    f"Row {index + 1} is missing required field(s): "
-                    f"{', '.join(missing)}. Expected the same shape as the "
-                    f"'{area}' entry in a cache file."
-                )
+        problem = self._row_problem(area, rows)
+        if problem:
+            return False, problem
 
         self.save_snapshot(area, rows, source='manual')
         label = ARCHIVED_AREAS[area]['label']
         return True, f"Imported {len(rows)} rows into the {label} archive."
+
+    def import_admin_page(self, area: str, html: str) -> tuple[bool, str]:
+        """Validate and store rules parsed from a saved admin UI page (#100).
+
+        The page must be the right one for ``area`` and, when it names its
+        report suite, the one this client is configured for — importing the
+        dev suite's rules into prod by mistake would be easy otherwise. Any
+        problem leaves the existing snapshot untouched.
+
+        Returns:
+            (ok, message) — message is human-readable either way.
+        """
+        if area not in ADMIN_PAGE_LABELS:
+            label = ARCHIVED_AREAS.get(area, {}).get('label', area)
+            return False, f"{label} can't be imported from an admin UI page."
+
+        page_area = detect_page(html)
+        if page_area is None:
+            return False, (
+                "This doesn't look like an Adobe Analytics admin page: no "
+                "processing rules or marketing channel rules were found in it."
+            )
+        if page_area != area:
+            return False, (
+                f"This is the {ADMIN_PAGE_LABELS[page_area]} page, but "
+                f"{ARCHIVED_AREAS[area]['label']} was selected."
+            )
+
+        rsid = page_rsid(html)
+        if rsid and rsid != self.rsid:
+            return False, (
+                f"This page is for report suite '{rsid}', but this client "
+                f"uses '{self.rsid}'."
+            )
+
+        try:
+            rows = parse_admin_page(area, html)
+        except AdminPageError as exc:
+            return False, str(exc)
+
+        problem = self._row_problem(area, rows)
+        if problem:
+            return False, problem
+
+        self.save_snapshot(area, rows, source='admin-ui')
+        label = ARCHIVED_AREAS[area]['label']
+        return True, f"Imported {len(rows)} rows into the {label} archive from the admin UI page."
+
+    @staticmethod
+    def _row_problem(area: str, rows: list) -> str | None:
+        """Return why ``rows`` can't be archived for ``area``, or None if they can."""
+        if len(rows) == 0:
+            return "The list is empty — nothing to import."
+
+        required = ARCHIVED_AREAS[area]['required_keys']
+        for index, row in enumerate(rows):
+            if not isinstance(row, dict):
+                return f"Row {index + 1} is not an object."
+            missing = [key for key in required if key not in row]
+            if missing:
+                return (
+                    f"Row {index + 1} is missing required field(s): "
+                    f"{', '.join(missing)}. Expected the same shape as the "
+                    f"'{area}' entry in a cache file."
+                )
+        return None
 
     def get_status(self, area: str) -> dict:
         """Report data freshness for a feature area without any API calls.

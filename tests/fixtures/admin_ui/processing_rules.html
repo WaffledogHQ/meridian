@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<!-- Synthetic sample of the Adobe Analytics admin UI Processing Rules page
+     (issue #100). The structure mirrors a real saved page; every rule, value
+     and ID is made up, and session tokens are left out. -->
+<html>
+<head><title>Processing Rules</title></head>
+<body>
+<form id="report_suite_form">
+<input type="hidden" id="selected_rsid" name="selected_rsid" value="testsuite">
+</form>
+<script type="text/javascript">
+	RuleSetController.setAllContainer();
+	RuleSetController.createRuleSetsFromUI([{"title":"Sample template","comment":"","rules":[]}]);
+</script><!--<textarea rows="10" cols="100">
+<?xml version="1.0"?>
+<rules><rule><title><![CDATA[Video Reporting Processing Rule]]></title><comment><![CDATA[Template rules are skipped]]></comment><template><name>media.base</name></template></rule><rule><title><![CDATA[Set pageName in eVar20]]></title><comment/><if ui-hint="top-level-if"><condition><and><not><isset><source><evar20/></source></isset></not></and></condition><then><evar20><pagename/></evar20></then></if></rule><rule><title><![CDATA[Campaign from query string]]></title><comment><![CDATA[Copies cid & bid]]></comment><if ui-hint="top-level-if"><condition><and><isset><source><query_var.page_url.cid/></source></isset><isset><source><query_var.page_url.bid/></source></isset></and></condition><then><campaign><query_var.page_url.cid/></campaign><page_url><query_var.page_url.bid/></page_url></then></if></rule><rule><title><![CDATA[Quote pages]]></title><comment/><if ui-hint="top-level-if"><condition><or><contains><source><page_url/></source><anyof><value><![CDATA[solar/quote]]></value></anyof></contains><equals><source><prop1/></source><anyof><value><![CDATA[a]]></value><value><![CDATA[b]]></value></anyof></equals></or></condition><then><event5><count>1</count></event5><evar7>quote</evar7></then></if></rule><rule><title><![CDATA[Delete unknown login state]]></title><comment/><if ui-hint="top-level-if"><condition><and><equals><source><evar38/></source><anyof><value><![CDATA[unknown]]></value></anyof></equals></and></condition><then><evar38><null/></evar38></then></if></rule><rule><title><![CDATA[Mobile context data]]></title><comment/><if ui-hint="set-action-if"><condition><or><isset><source><contextdata.app.buttoncta/></source></isset></or></condition><then><evar29><contextdata.app.buttoncta/></evar29></then></if><if ui-hint="set-action-if"><condition><or><isset><source><contextdata.app.loginsuccess/></source></isset></or></condition><then><event22><count><contextdata.app.loginsuccess/></count></event22></then></if><if ui-hint="set-action-if"><condition><or><isset><source><contextdata.app.reviewtrigger/></source></isset></or></condition><then><evar80><join><delim>:</delim><value><![CDATA[App Review]]></value><value><contextdata.app.reviewtrigger/></value></join></evar80></then></if></rule><rule><title><![CDATA[Not a test page]]></title><comment/><if ui-hint="set-action-if"><condition><or><not><equals><source><prop2/></source><anyof><value><![CDATA[test]]></value></anyof></equals></not></or></condition><then><prop3><url_part.page_url.path/></prop3></then></if></rule><rule><title><![CDATA[Capture User Agent]]></title><comment/><evar96><user_agent/></evar96></rule></rules>
+</textarea>-->
+<!-- Main Form Template -->
+</body>
+</html>

@@ -43,6 +43,7 @@ from flask import Blueprint, render_template, current_app, Response, request, js
 import requests
 from markupsafe import Markup, escape
 
+from app.services.admin_ui_import import ADMIN_PAGE_LABELS
 from app.services.adobe_analytics_v2 import AdobeAnalyticsV2Service
 from app.services.cache import CONFIG_TTL_HOURS
 from app.services.legacy_archive import ARCHIVED_AREAS, LegacyArchiveService
@@ -2064,6 +2065,7 @@ def _render_archive_page(message=None, message_ok=True):
             'required_keys': config['required_keys'],
             'status': archive.get_status(area),
             'row_count': len(snapshot['data']) if snapshot else None,
+            'admin_page': ADMIN_PAGE_LABELS.get(area),
         })
 
     return render_template(
@@ -2093,15 +2095,25 @@ def archive_view():
 def archive_import():
     """Import a manually supplied archive snapshot.
 
+    Accepts either an uploaded page saved from the Adobe admin UI
+    (``page_file``, processing rules and channel rules only) or pasted JSON
+    rows (``payload``). An upload wins when both are given.
+
     POST-only for the same CSRF reasons as cache_refresh. Validation lives
-    in LegacyArchiveService.import_snapshot; this route only passes the form
-    fields through and re-renders the page with the outcome message.
+    in LegacyArchiveService; this route only passes the form fields through
+    and re-renders the page with the outcome message.
     """
     area = request.form.get('area', '')
-    payload = request.form.get('payload', '')
+    page_file = request.files.get('page_file')
 
     archive = LegacyArchiveService(g.cache, get_rsid())
-    ok, message = archive.import_snapshot(area, payload)
+    if page_file and page_file.filename:
+        # Saved pages are a few MB; errors='replace' keeps a stray non-UTF-8
+        # byte from rejecting the whole page.
+        html = page_file.read().decode('utf-8', errors='replace')
+        ok, message = archive.import_admin_page(area, html)
+    else:
+        ok, message = archive.import_snapshot(area, request.form.get('payload', ''))
 
     return _render_archive_page(message=message, message_ok=ok)
 

@@ -14,8 +14,8 @@
     Adobe has retired Analytics API 1.4. The feature areas below have no API
     2.0 replacement, so Meridian can no longer fetch them. Pages show the last
     copy captured from API 1.4 (the cache while it lasts, then the long-lived
-    <strong>archive snapshot</strong>). To update a snapshot, import a newer
-    export below.
+    <strong>archive snapshot</strong>). To update a snapshot, upload a page
+    saved from the Adobe admin UI or import a newer JSON export below.
 </div>
 
 <div class="card">
@@ -49,7 +49,7 @@
                         {% endif %}
                     </td>
                     <td><code>{{ entry.status.as_of[:16] | replace('T', ' ') if entry.status.as_of else 'N/A' }}</code></td>
-                    <td>{{ 'Manual import' if entry.status.source == 'manual' else ('API' if entry.status.source == 'api' else 'N/A') }}</td>
+                    <td>{{ {'manual': 'Manual import', 'admin-ui': 'Admin UI page', 'api': 'API'}.get(entry.status.source, 'N/A') }}</td>
                     <td>{{ entry.row_count if entry.row_count is not none else '—' }}</td>
                 </tr>
                 {% endfor %}
@@ -66,7 +66,48 @@
 
 <div class="card mt-4">
     <div class="card-header">
-        <h5 class="mb-0">Manual Import</h5>
+        <h5 class="mb-0">Import from the Adobe Admin UI</h5>
+    </div>
+    <div class="card-body">
+        <p>
+            The Adobe Analytics admin pages for
+            {% for entry in areas if entry.admin_page %}<strong>{{ entry.admin_page }}</strong>{{ ' and ' if not loop.last }}{% endfor %}
+            still include every rule in their HTML. To import the current rules:
+        </p>
+        <ol>
+            <li>In Adobe Analytics, open <em>Admin &rarr; Report Suites</em>, select
+                <code>{{ rsid }}</code>, then open the page under <em>Edit Settings</em>.</li>
+            <li>Right-click inside the rules list, choose <em>View Frame Source</em>,
+                and save that page (<kbd>Cmd</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>S</kbd>).</li>
+            <li>Upload the saved file below.</li>
+        </ol>
+        <p class="text-muted small">
+            The page is checked before anything is saved: it must be the page for the
+            selected area and for report suite <code>{{ rsid }}</code>. If it isn't, or
+            no rules can be read from it, the current snapshot is kept.
+        </p>
+        <form method="POST" action="/{{ client_slug }}/archive/import" enctype="multipart/form-data">
+            <div class="mb-3" style="max-width: 320px;">
+                <label for="page-area" class="form-label">Feature area</label>
+                <select class="form-select" id="page-area" name="area">
+                    {% for entry in areas if entry.admin_page %}
+                    <option value="{{ entry.area }}">{{ entry.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="mb-3" style="max-width: 480px;">
+                <label for="page_file" class="form-label">Saved admin page</label>
+                <input class="form-control" type="file" id="page_file" name="page_file"
+                       accept=".html,.htm,text/html" required>
+            </div>
+            <button type="submit" class="btn btn-primary">Import Page</button>
+        </form>
+    </div>
+</div>
+
+<div class="card mt-4">
+    <div class="card-header">
+        <h5 class="mb-0">Manual Import (JSON)</h5>
     </div>
     <div class="card-body">
         <p>
