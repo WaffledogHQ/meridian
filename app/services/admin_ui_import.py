@@ -31,7 +31,11 @@ ADMIN_PAGE_LABELS = {
 }
 
 _CHANNEL_MARKER = 'RuleSetController.createRuleSetsFromUI('
-_RULES_XML_RE = re.compile(r'<\?xml[^>]*\?>\s*<rules>.*?</rules>', re.S)
+# A report suite without processing rules may serve an empty <rules/>.
+_RULES_XML_RE = re.compile(r'<\?xml[^>]*\?>\s*<rules\s*(?:/>|>.*?</rules>)', re.S)
+# Only the channel rules page carries rulesets with a channel value (its
+# "add rule set" presets do too, so an empty page is still recognised).
+_CHANNEL_VALUE_KEY = '"channel_value"'
 _RSID_INPUT_RE = re.compile(r'<input\b[^>]*\bid="selected_rsid"[^>]*>')
 _VALUE_ATTR_RE = re.compile(r'\bvalue="([^"]*)"')
 
@@ -41,11 +45,12 @@ def detect_page(html: str) -> str | None:
 
     The XML is checked first: the Processing Rules page also calls
     ``createRuleSetsFromUI`` (with its own rule JSON), so that marker alone
-    doesn't identify the channel rules page.
+    doesn't identify the channel rules page; its rulesets' ``channel_value``
+    key does.
     """
     if _RULES_XML_RE.search(html):
         return 'processing_rules'
-    if _CHANNEL_MARKER in html:
+    if _CHANNEL_MARKER in html and _CHANNEL_VALUE_KEY in html:
         return 'channel_rules'
     return None
 
@@ -117,7 +122,8 @@ def parse_channel_rules(html: str) -> list[dict]:
         rows.append({
             'ruleset_id': int(ruleset['ruleset_id']),
             'channel_id': int(ruleset['channel_id']),
-            'junction': ruleset['junction'].lower(),
+            # A ruleset with a single condition may have no junction.
+            'junction': (ruleset['junction'] or '').lower(),
             'channel_value': {
                 'type': _snake(value['type']),
                 'id': value['id'] or '0',
@@ -244,7 +250,7 @@ def _action(el: ET.Element) -> str:
     if first.tag == 'count':
         if len(first):  # event counted from a variable: <count><contextdata.x/></count>
             return f"set {target} to {_operand(first[0])}"
-        return f"set {target} to custom value '{first.text}'"
+        return f"set {target} to custom value '{first.text or ''}'"
     if first.tag == 'join':
         # No API 1.4 sample of this action exists, so the wording is our own.
         parts = [_operand(v[0]) if len(v) else f"'{v.text or ''}'"

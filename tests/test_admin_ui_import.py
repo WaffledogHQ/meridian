@@ -45,6 +45,12 @@ def _page(name: str) -> str:
     return (FIXTURES / f"{name}.html").read_text()
 
 
+def _without_processing_rules(page: str) -> str:
+    """The processing rules page as served for a suite with no rules."""
+    start, end = page.index("<rules>"), page.index("</rules>") + len("</rules>")
+    return page[:start] + "<rules/>" + page[end:]
+
+
 @pytest.fixture
 def proc_page():
     return _page("processing_rules")
@@ -92,6 +98,16 @@ class TestDetectPage:
 
     def test_unrelated_page(self):
         assert detect_page("<html><body>Report Suite Manager</body></html>") is None
+
+    def test_empty_processing_rules_page(self, proc_page):
+        # A suite without processing rules: an empty <rules/>, and the page's
+        # createRuleSetsFromUI call must not make it look like channel rules.
+        empty = _without_processing_rules(proc_page)
+        assert detect_page(empty) == "processing_rules"
+
+    def test_processing_rules_page_without_xml_is_not_channel_rules(self, proc_page):
+        no_xml = proc_page.split("<!--<textarea")[0]
+        assert detect_page(no_xml) is None
 
     def test_page_rsid(self, proc_page, channel_page):
         assert page_rsid(proc_page) == RSID
@@ -165,6 +181,11 @@ class TestParseProcessingRules:
         ]
         assert row["matchOn"] == "All"
 
+    def test_empty_custom_count(self, proc_page):
+        page = proc_page.replace("<count>1</count>", "<count/>")
+        row = {r["title"]: r for r in parse_processing_rules(page)}["Quote pages"]
+        assert row["actions"].splitlines()[0] == "set event5 to custom value ''"
+
     def test_unconditional_action(self, rows):
         row = rows["Capture User Agent"]
         assert row["rules"] == ""
@@ -214,6 +235,10 @@ class TestParseChannelRules:
     def test_null_query_string_becomes_empty(self, rows):
         assert rows[1]["channel_value"]["query_string_parameter"] == ""
         assert rows[1]["rules"][1]["hit_attribute"]["query_string_parameter"] == ""
+
+    def test_null_junction_becomes_empty(self, channel_page):
+        page = channel_page.replace('"junction":"Any"', '"junction":null', 1)
+        assert parse_channel_rules(page)[0]["junction"] == ""
 
     def test_no_marker_raises(self):
         with pytest.raises(AdminPageError, match="No marketing channel rules"):
@@ -299,6 +324,24 @@ class TestImportAdminPage:
         assert ok is False
         assert "no rules" in message
         assert archive.get_snapshot("processing_rules")["data"] == EXISTING_RULES
+
+    def test_empty_processing_rules_page_says_no_rules(self, archive, proc_page):
+        archive.save_snapshot("processing_rules", EXISTING_RULES, source="manual")
+
+        ok, message = archive.import_admin_page(
+            "processing_rules", _without_processing_rules(proc_page))
+
+        assert ok is False
+        assert "contains no rules" in message
+        assert archive.get_snapshot("processing_rules")["data"] == EXISTING_RULES
+
+    def test_empty_processing_rules_page_is_not_taken_for_channel_rules(self, archive, proc_page):
+        ok, message = archive.import_admin_page(
+            "channel_rules", _without_processing_rules(proc_page))
+
+        assert ok is False
+        assert "This is the Processing Rules page" in message
+        assert archive.get_snapshot("channel_rules") is None
 
     def test_listvars_cannot_be_imported_from_a_page(self, archive, proc_page):
         ok, message = archive.import_admin_page("listvars", proc_page)
