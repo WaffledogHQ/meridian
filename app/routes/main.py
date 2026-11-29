@@ -44,7 +44,7 @@ import requests
 from markupsafe import Markup, escape
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from app.services.admin_ui_import import ADMIN_PAGE_LABELS
+from app.services.admin_ui_import import ADMIN_PAGE_LABELS, pick_admin_page
 from app.services.adobe_analytics_v2 import AdobeAnalyticsV2Service
 from app.services.cache import CONFIG_TTL_HOURS
 from app.services.legacy_archive import ARCHIVED_AREAS, LegacyArchiveService
@@ -2109,9 +2109,10 @@ def archive_view():
 def archive_import():
     """Import a manually supplied archive snapshot.
 
-    Accepts either an uploaded page saved from the Adobe admin UI
-    (``page_file``, processing rules and channel rules only) or pasted JSON
-    rows (``payload``). An upload wins when both are given.
+    Accepts either pages saved from the Adobe admin UI (``page_file``,
+    processing rules and channel rules only; several files may be sent, and
+    the one holding the rules is used) or pasted JSON rows (``payload``). An
+    upload wins when both are given.
 
     POST-only for the same CSRF reasons as cache_refresh. Validation lives
     in LegacyArchiveService; this route only passes the form fields through
@@ -2119,7 +2120,7 @@ def archive_import():
     """
     try:
         area = request.form.get('area', '')
-        page_file = request.files.get('page_file')
+        page_files = [f for f in request.files.getlist('page_file') if f.filename]
     except RequestEntityTooLarge:
         # Raised while parsing the body when it exceeds MAX_CONTENT_LENGTH.
         limit_mb = current_app.config['MAX_CONTENT_LENGTH'] // (1024 * 1024)
@@ -2130,11 +2131,18 @@ def archive_import():
         )
 
     archive = LegacyArchiveService(g.cache, get_rsid())
-    if page_file and page_file.filename:
-        # Saved pages are a few MB; errors='replace' keeps a stray non-UTF-8
-        # byte from rejecting the whole page.
-        html = page_file.read().decode('utf-8', errors='replace')
-        ok, message = archive.import_admin_page(area, html)
+    if page_files:
+        # Only HTML can hold the rules; skip the scripts, styles and images a
+        # whole "Save As" folder brings along. errors='replace' keeps a stray
+        # non-UTF-8 byte from rejecting the whole page.
+        pages = [(f.filename, f.read().decode('utf-8', errors='replace'))
+                 for f in page_files
+                 if f.filename.lower().endswith(('.html', '.htm'))]
+        html, message = pick_admin_page(area, pages)
+        if html is None:
+            ok = False
+        else:
+            ok, message = archive.import_admin_page(area, html)
     else:
         ok, message = archive.import_snapshot(area, request.form.get('payload', ''))
 

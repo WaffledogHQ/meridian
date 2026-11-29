@@ -77,10 +77,17 @@
         <ol>
             <li>In Adobe Analytics, open <em>Admin &rarr; Report Suites</em>, select
                 <code>{{ rsid }}</code>, then open the page under <em>Edit Settings</em>.</li>
-            <li>Right-click inside the rules list, choose <em>View Frame Source</em>,
-                and save that page (<kbd>Cmd</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>S</kbd>).</li>
-            <li>Upload the saved file below.</li>
+            <li>Save the page with <kbd>Cmd</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>S</kbd>,
+                format <em>Webpage, Complete</em>. This saves a <code>.html</code> file and
+                a <code>_files</code> folder beside it; the rules are inside the folder.</li>
+            <li>Drop the folder (or the folder and the <code>.html</code> file together)
+                onto the box below, or use <em>Choose folder</em>. Only the folder's HTML
+                page is uploaded, not its scripts and images.</li>
         </ol>
+        <p class="text-muted small">
+            Alternatively, right-click inside the rules list, choose
+            <em>View Frame Source</em>, save that page and choose it as a file.
+        </p>
         <p class="text-muted small">
             The page is checked before anything is saved: it must be the page for the
             selected area and, when the page names its report suite, for
@@ -98,8 +105,19 @@
             </div>
             <div class="mb-3" style="max-width: 480px;">
                 <label for="page_file" class="form-label">Saved admin page</label>
+                <div id="page-drop" class="border border-2 rounded p-3 mb-2 text-center text-muted"
+                     style="border-style: dashed !important;" hidden>
+                    Drop the saved folder or page here
+                    <div class="mt-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary"
+                                id="page-folder-button">Choose folder&hellip;</button>
+                    </div>
+                </div>
+                {# Not submitted: the script copies its HTML files into page_file. #}
+                <input type="file" id="page_folder" webkitdirectory hidden>
                 <input class="form-control" type="file" id="page_file" name="page_file"
-                       accept=".html,.htm,text/html" required>
+                       accept=".html,.htm,text/html" multiple required>
+                <div id="page-chosen" class="form-text"></div>
             </div>
             <button type="submit" class="btn btn-primary">Import Page</button>
         </form>
@@ -142,4 +160,97 @@
         </form>
     </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// "Save As > Webpage, Complete" leaves the rules inside a <name>_files folder,
+// which a plain file input can't select. Let the user drop or choose the
+// folder, and send only its HTML pages (the rest is ~100 scripts and images).
+(function () {
+    var input = document.getElementById('page_file');
+    var folder = document.getElementById('page_folder');
+    var drop = document.getElementById('page-drop');
+    var chosen = document.getElementById('page-chosen');
+    if (!input || !window.DataTransfer) return;  // plain file input still works
+    drop.hidden = false;
+
+    function isHtml(file) { return /\.html?$/i.test(file.name); }
+
+    function megabytes(bytes) { return (bytes / 1048576).toFixed(1) + ' MB'; }
+
+    function useFiles(files) {
+        var html = files.filter(isHtml);
+        var transfer = new DataTransfer();
+        html.forEach(function (file) { transfer.items.add(file); });
+        input.files = transfer.files;
+        chosen.textContent = html.length
+            ? 'Will upload: ' + html.map(function (f) {
+                  return f.name + ' (' + megabytes(f.size) + ')';
+              }).join(', ')
+            : 'No HTML page found in what was chosen.';
+    }
+
+    // Walk a dropped folder. readEntries returns entries in batches, so keep
+    // calling it until it returns none.
+    function entryFiles(entry) {
+        if (entry.isFile) {
+            return new Promise(function (resolve) {
+                entry.file(function (f) { resolve([f]); }, function () { resolve([]); });
+            });
+        }
+        var reader = entry.createReader();
+        var all = [];
+        return new Promise(function (resolve) {
+            (function readBatch() {
+                reader.readEntries(function (entries) {
+                    if (!entries.length) {
+                        Promise.all(all.map(entryFiles)).then(function (lists) {
+                            resolve([].concat.apply([], lists));
+                        });
+                        return;
+                    }
+                    all = all.concat(entries);
+                    readBatch();
+                }, function () { resolve([]); });
+            })();
+        });
+    }
+
+    document.getElementById('page-folder-button').addEventListener('click', function () {
+        folder.click();
+    });
+    folder.addEventListener('change', function () {
+        useFiles(Array.from(folder.files));
+    });
+    input.addEventListener('change', function () {
+        chosen.textContent = '';
+    });
+
+    ['dragenter', 'dragover'].forEach(function (type) {
+        drop.addEventListener(type, function (e) {
+            e.preventDefault();
+            drop.classList.add('bg-body-secondary');
+        });
+    });
+    ['dragleave', 'drop'].forEach(function (type) {
+        drop.addEventListener(type, function () {
+            drop.classList.remove('bg-body-secondary');
+        });
+    });
+    drop.addEventListener('drop', function (e) {
+        e.preventDefault();
+        var entries = Array.from(e.dataTransfer.items)
+            .map(function (item) { return item.webkitGetAsEntry && item.webkitGetAsEntry(); })
+            .filter(Boolean);
+        if (!entries.length) {
+            useFiles(Array.from(e.dataTransfer.files));
+            return;
+        }
+        Promise.all(entries.map(entryFiles)).then(function (lists) {
+            useFiles([].concat.apply([], lists));
+        });
+    });
+})();
+</script>
 {% endblock %}

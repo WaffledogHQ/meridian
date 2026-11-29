@@ -17,6 +17,7 @@ changes. Everything here is pure (no Flask, no cache) so it is easy to test.
 import json
 import re
 import xml.etree.ElementTree as ET
+from urllib.parse import unquote
 
 
 class AdminPageError(ValueError):
@@ -38,6 +39,10 @@ _RULES_XML_RE = re.compile(r'<\?xml[^>]*\?>\s*<rules\s*(?:/>|>.*?</rules>)', re.
 _CHANNEL_VALUE_KEY = '"channel_value"'
 _RSID_INPUT_RE = re.compile(r'<input\b[^>]*\bid="selected_rsid"[^>]*>')
 _VALUE_ATTR_RE = re.compile(r'\bvalue="([^"]*)"')
+# "Save As > Webpage, Complete" writes the outer page as <name>.html and the
+# Adobe frame (the page with the rules) into a <name>_files/ folder beside
+# it, which the outer page loads with <iframe src="./<name>_files/...">.
+_SAVED_FRAME_RE = re.compile(r'<iframe\b[^>]*\bsrc="\./([^"/]+_files/[^"]+)"', re.I)
 
 
 def detect_page(html: str) -> str | None:
@@ -62,6 +67,59 @@ def page_rsid(html: str) -> str | None:
         return None
     value = _VALUE_ATTR_RE.search(tag.group(0))
     return value.group(1) if value else None
+
+
+def saved_frame_path(html: str) -> str | None:
+    """Return the frame file an outer "Save As" page points to, or None.
+
+    e.g. 'rules_files/saved_resource.html' — the file name varies by browser
+    and page, so it is read from the page rather than assumed.
+    """
+    match = _SAVED_FRAME_RE.search(html)
+    return unquote(match.group(1)) if match else None
+
+
+def pick_admin_page(area: str, pages: list[tuple[str, str]]) -> tuple[str | None, str | None]:
+    """Choose which of several uploaded files to import for ``area``.
+
+    A "Save As" leaves an outer page plus a folder of assets, and the user may
+    upload any mix of them, so the file holding the rules is picked out here.
+
+    Args:
+        pages: (filename, html) pairs.
+
+    Returns:
+        (html, None) for the page to pass to ``import_admin_page`` — which
+        still reports a wrong area or report suite — or (None, message) when
+        there is nothing sensible to import.
+    """
+    if not pages:
+        return None, "No HTML page was uploaded. Choose the saved page, or the folder saved beside it."
+    found = [(name, html, detect_page(html)) for name, html in pages]
+
+    for_area = [(name, html) for name, html, page_area in found if page_area == area]
+    if len(for_area) > 1:
+        names = ', '.join(name for name, _html in for_area)
+        return None, (f"{len(for_area)} {ADMIN_PAGE_LABELS[area]} pages were "
+                      f"uploaded ({names}). Upload one at a time.")
+    if for_area:
+        return for_area[0][1], None
+
+    # Rules for the other area: let import_admin_page say which page it is.
+    for _name, html, page_area in found:
+        if page_area:
+            return html, None
+
+    for name, html, _page_area in found:
+        frame = saved_frame_path(html)
+        if frame:
+            return None, (
+                f"'{name}' is the outer page that Save As creates; the rules are "
+                f"in '{frame}', in the folder saved beside it. Upload that file, "
+                "or choose or drop the whole folder."
+            )
+    # Nothing recognisable: import_admin_page gives the generic message.
+    return found[0][1], None
 
 
 def parse_admin_page(area: str, html: str) -> list[dict]:

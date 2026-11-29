@@ -71,10 +71,23 @@ its HTML — an XML `<rules>` document in a comment, and a JSON array passed to
 
 1. In Adobe Analytics, open *Admin → Report Suites*, select the client's
    report suite and open the page under *Edit Settings*.
-2. Right-click inside the rules list, choose *View Frame Source*, and save that
-   page.
+2. Save the page (*File → Save Page As*, format *Webpage, Complete*). This
+   writes `<name>.html` and a `<name>_files/` folder; the rules are in the one
+   HTML file inside the folder (`index.html` or `saved_resource.html`,
+   depending on the page).
 3. Open `/<client>/archive`, pick the feature area under *Import from the
-   Adobe Admin UI*, upload the file, and submit.
+   Adobe Admin UI*, drop the folder (or the folder and the `.html` file) on the
+   drop box or use *Choose folder*, and submit. The page uploads only the
+   folder's HTML files, not its scripts and images.
+
+Alternatively, right-click inside the rules list, choose *View Frame Source*,
+save that page and upload it as a single file.
+
+When several files arrive, `pick_admin_page()` imports the one holding rules
+for the selected area. If only the outer `<name>.html` is uploaded, the
+message names the file inside the folder to upload instead, read from its
+`<iframe src>`. Uploads are capped at 32 MB (`MAX_CONTENT_LENGTH`); a saved
+frame is under 10 MB.
 
 `app/services/admin_ui_import.py` converts the page into the same rows API 1.4
 returned, and `LegacyArchiveService.import_admin_page` saves them with source
@@ -133,4 +146,5 @@ missing or outdated, and no admin UI page is available:
 | Red "no archived snapshot exists" banner | No snapshot was captured before 1.4 was retired | Import manually via `/<client>/archive` |
 | Frozen banner with old date | Serving the archive; data can't be refreshed from Adobe | Manual import, if a newer export exists |
 | Import rejected | JSON not a list of row dicts, or rows missing required fields | Copy the exact array from a cache file's area key |
-| Admin page import rejected | Wrong page for the area, another report suite's page, or Adobe changed the page layout | Save the frame source of the right page for this report suite; if the layout changed, update `admin_ui_import.py` |
+| Admin page import rejected | Wrong page for the area, another report suite's page, or Adobe changed the page layout | Save the right page for this report suite and upload its `_files` folder; if the layout changed, update `admin_ui_import.py` |
+| "…is the outer page that Save As creates" | Only `<name>.html` was uploaded; the rules are in the `_files` folder | Drop or choose the folder instead, as the message says |
