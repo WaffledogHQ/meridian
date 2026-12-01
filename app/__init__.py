@@ -25,7 +25,7 @@ def _build_client_services(client_slug: str, config: dict) -> dict:
                    different clients never share cached data.
 
     Args:
-        client_slug: The client identifier (JSON filename stem, e.g. ``'maxis'``).
+        client_slug: The client identifier (JSON filename stem, e.g. ``'acme'``).
         config:      Client config dict loaded from the JSON secrets file.
 
     Returns:
@@ -157,10 +157,17 @@ def create_app():
 
     # ── Root route ────────────────────────────────────────────────────────────
     # Serve the brochure site at the root. Client apps live at /<client>/.
+    # MERIDIAN_DEMO_CLIENT names the client the "Open Preview" / "Live Demo"
+    # links go to. It is set per deployment (not in the repo, which is public);
+    # the links are hidden when it is unset or names no configured client.
+    demo_client = os.environ.get('MERIDIAN_DEMO_CLIENT', '').strip()
+    if demo_client not in app.meridian_clients:
+        demo_client = None
+
     @app.route('/')
     def root():
         from flask import render_template
-        return render_template('brochure.html')
+        return render_template('brochure.html', demo_client=demo_client)
 
     # ── Health check endpoint ─────────────────────────────────────────────────
     # Intentionally has no /<client>/ prefix so Docker / load balancers can hit

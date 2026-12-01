@@ -5,8 +5,8 @@ Scans MERIDIAN_SECRETS_DIR for per-client JSON configuration files and returns
 them as a dict keyed by client slug (the filename stem).
 
 Convention:
-    $MERIDIAN_SECRETS_DIR/maxis.json   → clients['maxis']
-    $MERIDIAN_SECRETS_DIR/coles.json   → clients['coles']
+    $MERIDIAN_SECRETS_DIR/acme.json    → clients['acme']
+    $MERIDIAN_SECRETS_DIR/globex.json  → clients['globex']
 
 Files whose names start with '_' are reserved for future app-level settings
 and are silently skipped.

@@ -35,9 +35,11 @@
         <li><a href="#screenshots">Screenshots</a></li>
         <li><a href="#lineage">Data Lineage</a></li>
         <li><a href="#getting-started">Install now</a></li>
+        {% if demo_client %}
         <li>
-          <a href="/maxis/" class="nav-cta">Open Preview</a>
+          <a href="/{{ demo_client }}/" class="nav-cta">Open Preview</a>
         </li>
+        {% endif %}
       </ul>
     </div>
   </nav>
@@ -67,7 +69,9 @@
                 <path d="M2.5 7h9M8 3.5l3.5 3.5L8 10.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </a>
-            <a href="/maxis/" class="btn btn-ghost">Open Preview</a>
+            {% if demo_client %}
+            <a href="/{{ demo_client }}/" class="btn btn-ghost">Open Preview</a>
+            {% endif %}
           </div>
         </div>
 
@@ -707,7 +711,9 @@
             <li><a href="#features">Features</a></li>
             <li><a href="#lineage">Data Lineage</a></li>
             <li><a href="#getting-started">Get Started</a></li>
-            <li><a href="/maxis/">Live Demo</a></li>
+            {% if demo_client %}
+            <li><a href="/{{ demo_client }}/">Live Demo</a></li>
+            {% endif %}
           </ul>
         </div>
         <div class="footer-col">

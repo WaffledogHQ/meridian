@@ -28,7 +28,7 @@ def check_config():
     if not secrets_dir_raw:
         print("FAIL - MERIDIAN_SECRETS_DIR is not set")
         print("  export MERIDIAN_SECRETS_DIR=/path/to/secrets/meridian")
-        print("  Then place one JSON config per client: maxis.json, coles.json, etc.")
+        print("  Then place one JSON config per client: acme.json, globex.json, etc.")
         return False
 
     secrets_dir = Path(secrets_dir_raw)

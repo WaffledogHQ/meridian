@@ -5,7 +5,7 @@ no longer contains any 1.4 code. Meridian used it for five feature areas. This
 guide documents what was migrated, what is archived, and what admins need to
 know.
 
-- Migration: work item [#72](https://gitlab.maxisdev.com/mc/meridian/-/work_items/72), MRs !98–!102.
+- Migration: work item #72, MRs !98–!102.
 - Removal of the 1.4 client: [api-1.4-removal-plan.md](api-1.4-removal-plan.md), MRs !105–!109.
 
 ## Disposition per feature area

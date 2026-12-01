@@ -9,7 +9,7 @@ from several pages. Each call now waits until it times out. This plan removes
 1.4 completely and lists the API 2.0 data that can replace what 1.4 used to
 provide.
 
-Builds on: [#72](https://gitlab.maxisdev.com/mc/meridian/-/work_items/72)
+Builds on: #72
 (closed, the 1.4 deprecation strategy), `docs/api-1.4-sunset.md`, and
 !104 (a 15-minute cooldown after 1.4 fails, so pages stop waiting on it).
 
@@ -98,7 +98,7 @@ expiry for the first time.
 ## Replacing the `enabled` flag
 
 API 2.0 has no direct equivalent of the 1.4 `enabled` flag. A live check on
-2026-11-29 (maxis suite, 20 eVars) found:
+2026-11-29 (a test suite, 20 eVars) found:
 
 - `/dimensions` lists 20 eVars, not all of the suite's eVar slots, so 2.0
   appears to leave out disabled eVars. The local cache holds no 1.4
@@ -118,7 +118,7 @@ merchandising syntax or processing rules:
 - [brian-a-au/aa-health-duckdb](https://github.com/brian-a-au/aa-health-duckdb), last commit 2026-11-28
 - [pitchmuc/adobe-analytics-api-2.0](https://github.com/pitchmuc/adobe-analytics-api-2.0) (aanalytics2 v0.5.7), last commit 2026-11-25
 
-Live checks against the maxis suite confirmed the findings below.
+Live checks against a test suite confirmed the findings below.
 
 ### `attributionModel` expansion on `/dimensions` (recommended)
 
@@ -173,7 +173,7 @@ participation settings are still not exposed.
   `dpc` comes from `/discovery/me`). It isn't relevant here.
 - aanalytics2 also ships `aanalytics14.py`, which is a 1.4 wrapper and is dead
   for the same reason as Meridian's.
-- The maxis suite has no list variables, so `multiValued` couldn't be checked
+- The test suite has no list variables, so `multiValued` couldn't be checked
   against list variable delimiter or maximum-values settings.
 
 These three areas stay archive-only. Ask Julien Piccini whether the upcoming
@@ -184,13 +184,13 @@ add them through `LegacyArchiveService`'s live-fetch slot, which already exists.
 
 | Issue | How it relates |
 |---|---|
-| [#86](https://gitlab.maxisdev.com/mc/meridian/-/issues/86) Fix misleading API error message | Closed by Phase 4. `_api_error.html` hard-codes "API 1.4 Unavailable" |
-| [#80](https://gitlab.maxisdev.com/mc/meridian/-/issues/80) Configuration Change Detection | Watches eVar allocation, expiry, type and enabled, plus processing rules. After removal, it can only compare the archived processing rules against themselves. It needs the `enabled` decision and `attributionModel` (for campaign) |
-| [#77](https://gitlab.maxisdev.com/mc/meridian/-/issues/77) | Confirms 2.0 `get_report_suites`, which unblocks Phase 2 step 2 |
-| [#91](https://gitlab.maxisdev.com/mc/meridian/-/issues/91) Split `main.py` into blueprints | Touches the same routes, so the two will conflict. Do Phases 1-3 first, since they remove code, then split |
-| [#75](https://gitlab.maxisdev.com/mc/meridian/-/issues/75) Unit & integration tests | Its test count (129) is out of date. Update it after Phase 3 removes the 1.4 tests |
-| [#73](https://gitlab.maxisdev.com/mc/meridian/-/issues/73) Tech debt (parent) | Link the Phase MRs here |
-| [#72](https://gitlab.maxisdev.com/mc/meridian/-/work_items/72) 1.4 deprecation strategy (closed) | Predecessor. This plan finishes its "after the sunset" work |
+| #86 Fix misleading API error message | Closed by Phase 4. `_api_error.html` hard-codes "API 1.4 Unavailable" |
+| #80 Configuration Change Detection | Watches eVar allocation, expiry, type and enabled, plus processing rules. After removal, it can only compare the archived processing rules against themselves. It needs the `enabled` decision and `attributionModel` (for campaign) |
+| #77 | Confirms 2.0 `get_report_suites`, which unblocks Phase 2 step 2 |
+| #91 Split `main.py` into blueprints | Touches the same routes, so the two will conflict. Do Phases 1-3 first, since they remove code, then split |
+| #75 Unit & integration tests | Its test count (129) is out of date. Update it after Phase 3 removes the 1.4 tests |
+| #73 Tech debt (parent) | Link the Phase MRs here |
+| #72 1.4 deprecation strategy (closed) | Predecessor. This plan finishes its "after the sunset" work |
 
 ## Decisions (2026-11-29)
 

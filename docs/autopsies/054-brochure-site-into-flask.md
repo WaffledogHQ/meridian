@@ -11,7 +11,7 @@ The `site/` directory used `staticjinja` as a build step to render a single Jinj
 
 - A separate build step (`uv run build_site.py`) before each deploy
 - A separate Cloudflare Pages project to manage
-- Cross-origin "Live Demo" links pointing at `codex.maxisdev.com`
+- Cross-origin "Live Demo" links pointing at the live-demo domain
 - Two deployment targets to keep in sync
 
 The brochure site and the Codex application were conceptually one product, hosted separately for no technical reason.
@@ -27,7 +27,7 @@ Retire `staticjinja` entirely. Move the brochure site directly into the Flask ap
 - **Root route** at `/` now calls `render_template('brochure.html')` instead of redirecting to the first client slug
 - **Client apps** continue to live at `/<client_slug>/` as before
 
-All "Live Demo" links in the brochure template were updated from the absolute Cloudflare URL (`https://codex.maxisdev.com/maxis/`) to the relative path `/maxis/`. Static asset `href`/`src` attributes were updated to use Flask's `url_for('static', filename='brochure/...')`.
+All "Live Demo" links in the brochure template were updated from the absolute Cloudflare URL to a relative `/<client>/` path. Static asset `href`/`src` attributes were updated to use Flask's `url_for('static', filename='brochure/...')`.
 
 ---
 
@@ -46,8 +46,8 @@ All "Live Demo" links in the brochure template were updated from the absolute Cl
 
 ## Deployment Impact
 
-- The Cloudflare Pages project (`codex-site` / `codex.maxisdev.com`) can be retired
-- DNS for `codex.maxisdev.com` should be updated to point at the Docker VM (or a reverse proxy in front of it)
+- The Cloudflare Pages project (`codex-site` and its domain) can be retired
+- DNS for the old live-demo domain should be updated to point at the Docker VM (or a reverse proxy in front of it)
 - No changes to Docker or docker-compose — `app/` is already fully copied into the image
 - No `site/` build step needed; everything ships with `docker compose up --build`
 

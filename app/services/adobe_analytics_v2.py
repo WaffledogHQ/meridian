@@ -122,7 +122,7 @@ class AdobeAnalyticsV2Service:
             component_type: ``"segments"`` or ``"calculatedMetrics"``.
             component_id:   The segment or calculated metric ID.
             org_alias:      The company alias that appears after ``@`` in
-                            Experience Cloud URLs (e.g. ``"originenergy"``).
+                            Experience Cloud URLs (e.g. ``"acme"``).
                             Comes from the ``EXPERIENCE_CLOUD_ORG`` config key.
                             If absent no URL is returned.
 

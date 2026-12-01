@@ -119,9 +119,9 @@ Example response:
   },
   "clients": [
     {
-      "slug": "maxis",
+      "slug": "acme",
       "api_version": "2.0",
-      "rsid": "maxisdigitalprod",
+      "rsid": "acmeprod",
       "cache": {
         "dimensions_fresh": true,
         "dimensions_age_mins": 47

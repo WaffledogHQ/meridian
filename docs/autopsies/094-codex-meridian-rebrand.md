@@ -49,7 +49,7 @@ references updated. The *visual* redesign of these assets remains #96.
 
 ### Docs
 Rebranded current-facing docs (README, AGENTS, PRODUCT, DESIGN, quick-starts,
-testing, roadmaps, plans). The old live-demo domain `codex.maxisdev.com` →
+testing, roadmaps, plans). The old live-demo domain →
 `meridian.aerobee.com.au`; example secrets paths and nginx/OAuth example domains
 updated for consistency.
 

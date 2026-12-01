@@ -8,7 +8,7 @@
 
 ## Problem
 
-The Processing Rules, Marketing Channels, and Channel Rules pages — all of which rely exclusively on Adobe Analytics API 1.4 — were consistently failing with an "API Unavailable" error on the Coles deployment.
+The Processing Rules, Marketing Channels, and Channel Rules pages — all of which rely exclusively on Adobe Analytics API 1.4 — were consistently failing with an "API Unavailable" error on one client deployment.
 
 Expanding the "Technical details" disclosure on the error page revealed:
 

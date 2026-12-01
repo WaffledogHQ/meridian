@@ -4,7 +4,7 @@
 
 This repo (currently "Codex") is being renamed to **Meridian** to avoid confusion with OpenAI's Codex product. Codex is a Python/Flask app that visualises Adobe Analytics configurations (eVars, props, events, processing rules) — see `AGENTS.md` in the repo root first for full architectural and coding-convention context before touching anything.
 
-Repo: `gitlab.maxisdev.com/mc/codex` (project ID 82). The GitLab project itself keeps the name `codex` until Phase 6 — GitLab preserves redirects after a project rename, so renaming it is a safe, low-risk step done last.
+Repo: the internal GitLab project `mc/codex`. The GitLab project itself keeps the name `codex` until Phase 6 — GitLab preserves redirects after a project rename, so renaming it is a safe, low-risk step done last.
 
 ## Naming decisions (final)
 
@@ -12,7 +12,7 @@ Repo: `gitlab.maxisdev.com/mc/codex` (project ID 82). The GitLab project itself 
 - Lowercase / slug / config-key form: `meridian`
 - Tagline: unchanged from Codex — no copy rewrite needed, just swap the product name
 - New domain: `meridian.aerobee.com.au` (consistent with the Mission Control product line's recent migration to Aerobee)
-- Old domain `codex.maxisdev.com`: handled via a 301 redirect using **Cloudflare Page Rules** — not a Flask route, so no app code needed for this
+- Old live-demo domain: handled via a 301 redirect using **Cloudflare Page Rules** — not a Flask route, so no app code needed for this
 
 ## Work tracking
 
@@ -20,12 +20,12 @@ All work is tracked as GitLab issues on project 82 (`mc/codex`), labelled `rebra
 
 | Issue | Phase | Owner |
 |---|---|---|
-| [#93](https://gitlab.maxisdev.com/mc/codex/-/work_items/93) | Decisions & prep | Done (1 minor item open) |
-| [#94](https://gitlab.maxisdev.com/mc/codex/-/work_items/94) | **Codebase updates** | **Claude Code — this is your scope** |
-| [#95](https://gitlab.maxisdev.com/mc/codex/-/work_items/95) | Infrastructure (Cloudflare + LXC) | Joris (manual/GUI) |
-| [#96](https://gitlab.maxisdev.com/mc/codex/-/work_items/96) | Promo site rebrand | Joris (content + Affinity assets) |
-| [#97](https://gitlab.maxisdev.com/mc/codex/-/work_items/97) | Testing & cutover | Shared |
-| [#98](https://gitlab.maxisdev.com/mc/codex/-/work_items/98) | Cleanup (repo rename, retire old domain) | Joris (manual, last step) |
+| #93 | Decisions & prep | Done (1 minor item open) |
+| #94 | **Codebase updates** | **Claude Code — this is your scope** |
+| #95 | Infrastructure (Cloudflare + LXC) | Joris (manual/GUI) |
+| #96 | Promo site rebrand | Joris (content + Affinity assets) |
+| #97 | Testing & cutover | Shared |
+| #98 | Cleanup (repo rename, retire old domain) | Joris (manual, last step) |
 
 ## Your scope: Issue #94 — Codebase updates
 

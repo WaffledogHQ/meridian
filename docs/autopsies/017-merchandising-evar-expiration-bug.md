@@ -2,7 +2,7 @@
 
 ## Problem
 
-Merchandising eVars with "Purchase Event" expiration (e.g. eVar39 in Coles Global Prod) incorrectly displayed **"1 Days"** instead of **"Purchase Event"** on the detail page.
+Merchandising eVars with "Purchase Event" expiration (e.g. eVar39 in a client production suite) incorrectly displayed **"1 Days"** instead of **"Purchase Event"** on the detail page.
 
 ## Root Cause
 

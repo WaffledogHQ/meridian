@@ -18,5 +18,6 @@ services:
       - MERIDIAN_SECRETS_DIR=/app/secrets
       - MERIDIAN_CACHE_DIR=/app/cache
       - MERIDIAN_NOTES_DIR=/app/notes
+      - MERIDIAN_DEMO_CLIENT=${MERIDIAN_DEMO_CLIENT:-}   # brochure demo links; set in .env
     restart: unless-stopped
 

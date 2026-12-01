@@ -181,3 +181,6 @@ reactor-notes.md
 run_configurations/
 /site/
 run_configurations/
+
+# Public-repo blocked words (see scripts/check-public-safe.sh)
+.public-denylist
