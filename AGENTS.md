@@ -108,6 +108,7 @@ GitLab is the working repo, and `main` is mirrored as is to the **public** GitHu
 - **Internal URLs and hostnames**: the GitLab server, internal domains, LAN or Tailscale IPs, Docker VM names. Refer to issues and MRs as plain `#72` or `!117`, never as links (`Closes #72` still closes the issue in GitLab).
 - **Secrets**: credentials, tokens, API keys, org IDs, session cookies. Real values live only in `secrets/` (git-ignored); `config.dist.json` holds placeholders only.
 - **Real captured data**: API responses or saved admin pages from a client account. Test fixtures must be synthetic: made-up rules, values and IDs, with no session tokens.
+- **Session links and AI attribution lines**: no `Claude-Session:` or other agent session links, and no `Co-Authored-By` or "Generated with" lines, in commits or MRs.
 
 **Where internal detail goes instead:** anything that needs a client name, an internal link or live data (investigation notes, client-specific findings) goes in `notes/` (git-ignored) or the Mission Control Obsidian vault, not in `docs/`.
 
