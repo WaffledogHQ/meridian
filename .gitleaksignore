@@ -1,0 +1,5 @@
+# False positives, reviewed 2026-12-01. Not secrets.
+# api4.omniture.com is Adobe's public Analytics API 1.4 hostname; the
+# generic-api-key rule matches it because of the "api" prefix.
+5316d6bbe2909aa72a7b8f856f953067d8b193c0:docs/todo.md:generic-api-key:115
+5c9141ff129b9ed4f5d3f73890c261a748c65905:docs/todo.md:generic-api-key:17
