@@ -23,3 +23,28 @@ test:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+# main is mirrored to the public GitHub repo, so block client names, internal
+# hostnames and secrets in files and commit messages (AGENTS.md section 9).
+# Needs the CI/CD variable PUBLIC_DENYLIST: a case-insensitive extended regex,
+# kept out of the repo because it names the clients.
+public-safety:
+  image:
+    name: zricethezav/gitleaks:latest   # alpine with git + gitleaks
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: "0"                      # full history, so commit ranges resolve
+  script:
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    - |
+      if [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
+        RANGE="$CI_MERGE_REQUEST_DIFF_BASE_SHA..$CI_COMMIT_SHA"
+      elif [ -n "${CI_COMMIT_BEFORE_SHA:-}" ] && [ "$CI_COMMIT_BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+        RANGE="$CI_COMMIT_BEFORE_SHA..$CI_COMMIT_SHA"
+      else
+        RANGE=""
+      fi
+      sh scripts/check-public-safe.sh $RANGE
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

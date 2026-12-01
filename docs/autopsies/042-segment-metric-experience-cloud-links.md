@@ -12,7 +12,7 @@ The Segment detail page displayed the segment ID as plain `<code>` text, and the
 
 The todo asked for:
 
-> Hyperlink the segmentId and metricId shown on their respective detail pages to the Adobe Analytics equivalent. For example, segmentId `s200001582_5df07b97e0a67a0e926c94e1` would link to `https://experience.adobe.com/#/@originenergy/so:origin0/analytics/spa/#/components/segments/edit/s200001582_5df07b97e0a67a0e926c94e1`
+> Hyperlink the segmentId and metricId shown on their respective detail pages to the Adobe Analytics equivalent. For example, segmentId `s300000000_0123456789abcdef01234567` would link to `https://experience.adobe.com/#/@acme/so:acme0/analytics/spa/#/components/segments/edit/s300000000_0123456789abcdef01234567`
 
 ---
 
@@ -22,17 +22,17 @@ The URL requires two company identifiers:
 
 | URL part | Meaning | Source |
 |----------|---------|--------|
-| `@originenergy` | Company alias (IMS org "short name") | **Not in the Analytics API** — must be configured manually |
-| `so:origin0` | Global company ID | `globalCompanyId` in the Analytics API 2.0 discovery response (already in use) |
+| `@acme` | Company alias (IMS org "short name") | **Not in the Analytics API** — must be configured manually |
+| `so:acme0` | Global company ID | `globalCompanyId` in the Analytics API 2.0 discovery response (already in use) |
 
-`globalCompanyId` (`origin0`) is already extracted from `/discovery/me` at startup. The `@originenergy` alias is an IMS org alias managed in the Adobe Admin Console — the discovery endpoint does not return it. Initial implementation attempted to read a `login` field from the discovery response; inspection of the actual payload showed that field is absent:
+`globalCompanyId` (`acme0`) is already extracted from `/discovery/me` at startup. The `@acme` alias is an IMS org alias managed in the Adobe Admin Console — the discovery endpoint does not return it. Initial implementation attempted to read a `login` field from the discovery response; inspection of the actual payload showed that field is absent:
 
 ```json
 {
   "imsOrgs": [{
     "imsOrgId": "<ORG_HEX_ID>@AdobeOrg",
     "companies": [{
-      "globalCompanyId": "origin0",
+      "globalCompanyId": "acme0",
       "companyName": "Origin",
       "apiRateLimitPolicy": "aa_api_tier10_tp",
       "dpc": "sin"
@@ -49,7 +49,7 @@ The solution is a new optional config key `EXPERIENCE_CLOUD_ORG`.
 
 ### `config.dist.json` + `app/__init__.py`
 
-Added optional `EXPERIENCE_CLOUD_ORG` config key — the company alias after `@` in Experience Cloud URLs. Example: `"originenergy"` for a URL that starts `https://experience.adobe.com/#/@originenergy/...`.
+Added optional `EXPERIENCE_CLOUD_ORG` config key — the company alias after `@` in Experience Cloud URLs. Example: `"acme"` for a URL that starts `https://experience.adobe.com/#/@acme/...`.
 
 Loaded in `create_app()` as `app.config['EXPERIENCE_CLOUD_ORG']`. Empty string or absent key disables the link silently.
 

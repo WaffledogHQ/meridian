@@ -117,4 +117,4 @@ The Playwright MCP tool resolved relative screenshot paths against the tool's wo
 - The `output/` directory is git-ignored and must be built locally before deploying.
 - The site is fully self-contained — no build dependencies on Cloudflare's side.
 - Google Fonts are loaded via CDN; the site requires an internet connection to render correctly (acceptable for a brochure site, not an offline app).
-- The live demo link (`https://codex.maxisdev.com`) is hardcoded in the HTML. Update if the URL changes.
+- The live demo link (the live-demo domain) is hardcoded in the HTML. Update if the URL changes.

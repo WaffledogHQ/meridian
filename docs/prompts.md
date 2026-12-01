@@ -48,9 +48,9 @@ Please create a new branch for the site and submit a pull request. Please includ
 
 ### Multisite Feature
 
-Reorganise the site structure so that the Codex promotion site is available at the root of the domain (ie: http://localhost:5010, or https://codex.maxisdev.com -- noting that the public facing site is served via docker, and exposed using a cloudflare tunnel), then subfolders for each client configuration (`/maxis`, `/origin`, `/coles`, `/jetstar`, `/etc`). I currently have seperate config.<client-name>.json file for each client, but I think it would be better to have a single config file with multiple client configurations, and then use the URL path to determine which client configuration to use.
+Reorganise the site structure so that the Codex promotion site is available at the root of the domain (ie: http://localhost:5010, or the live-demo domain -- noting that the public facing site is served via docker, and exposed using a cloudflare tunnel), then subfolders for each client configuration (`/acme`, `/globex`, `/etc`). I currently have seperate config.<client-name>.json file for each client, but I think it would be better to have a single config file with multiple client configurations, and then use the URL path to determine which client configuration to use.
 
-The demo links in the brochure site should only link to the `/maxis` site. I will use Cloudflare WAF rules to password protect the other client sites, and share the credentials with the relevant stakeholders.
+The demo links in the brochure site should only link to the demo client site. I will use Cloudflare WAF rules to password protect the other client sites, and share the credentials with the relevant stakeholders.
 
 If you think it is appropriate, or a better architecture then happy for you to move/integrate thee current `/site` folder into the `/app` folder.
 

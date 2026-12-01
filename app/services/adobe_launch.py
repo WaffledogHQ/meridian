@@ -131,12 +131,12 @@ class AdobeLaunchService:
 
         The returned string ends before the property path, e.g.::
 
-            https://experience.adobe.com/#/@originenergy/sname:prod/data-collection/tags/companies/COabc123
+            https://experience.adobe.com/#/@acme/sname:prod/data-collection/tags/companies/COabc123
 
         Callers append ``/properties/{property_id}/rules/{rule_id}`` etc.
 
         Args:
-            org_alias: The ``EXPERIENCE_CLOUD_ORG`` config value (e.g. ``"originenergy"``).
+            org_alias: The ``EXPERIENCE_CLOUD_ORG`` config value (e.g. ``"acme"``).
                        Returns ``None`` when absent.
 
         Returns:

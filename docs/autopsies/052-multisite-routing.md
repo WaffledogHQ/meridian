@@ -9,7 +9,7 @@
 
 ## Problem
 
-Codex was hard-wired for a single client: one `config.json`, one report suite, one URL root. To serve multiple clients (e.g. Maxis, Coles) from the same deployment:
+Codex was hard-wired for a single client: one `config.json`, one report suite, one URL root. To serve multiple clients (e.g. Acme, Globex) from the same deployment:
 
 - All routes lived at `/evars`, `/props`, etc. — no client namespace.
 - The config file was committed to the repo (git-ignored but easily leaked) or passed as a mounted Docker volume, making multi-client setups awkward.
@@ -21,7 +21,7 @@ Codex was hard-wired for a single client: one `config.json`, one report suite, o
 
 ### Per-client URL prefix
 
-All routes are now prefixed with `/<client>/` (e.g. `/maxis/evars`, `/coles/props`). The root `/` redirects to the first configured client for convenience.
+All routes are now prefixed with `/<client>/` (e.g. `/acme/evars`, `/globex/props`). The root `/` redirects to the first configured client for convenience.
 
 Client context is injected **without changing route function signatures** using Flask's `url_value_preprocessor` and `url_defaults` hooks:
 - `url_value_preprocessor` pops `client` from URL kwargs and stores it on `flask.g`.
@@ -34,8 +34,8 @@ Credentials are no longer mounted as a single `config.json`. Instead, `CODEX_SEC
 
 ```
 $CODEX_SECRETS_DIR/
-├── maxis.json
-└── coles.json
+├── acme.json
+└── globex.json
 ```
 
 `app/services/config_loader.py` scans this directory at startup, validates required keys (`AW_REPORTSUITE_ID`, `API_VERSION`), and returns a slug-keyed dict. Files prefixed with `_` are reserved for future app-level settings and are skipped.
@@ -89,7 +89,7 @@ The original `docker-compose.yml` still mounted `./config.json` and set no `CODE
 | `app/routes/main.py` | Client routing hooks (`url_value_preprocessor`, `url_defaults`, `before_request`); all routes prefixed `/<client>/`; helpers read from `g` |
 | `app/services/cache_warmer.py` | Iterates all clients; per-client log prefix |
 | `config.dist.json` | Added `_WARNING` comment about credentials |
-| `site/templates/index.html` | Demo links updated to `/maxis/` |
+| `site/templates/index.html` | Demo links updated to the demo client |
 | `docker-compose.yml` | Removed `config.json` mount; added `secrets` volume and `CODEX_SECRETS_DIR` |
 | `docs/autopsies/052-multisite-routing.md` | New — this document |
 
@@ -99,7 +99,7 @@ The original `docker-compose.yml` still mounted `./config.json` and set no `CODE
 
 ```bash
 mkdir -p /path/to/secrets/codex
-cp config.json /path/to/secrets/codex/maxis.json
+cp config.json /path/to/secrets/codex/acme.json
 export CODEX_SECRETS_DIR=/path/to/secrets/codex
 uv run run.py
 ```
@@ -108,7 +108,7 @@ For Docker, create a `secrets/` directory next to `docker-compose.yml`:
 
 ```bash
 mkdir -p secrets
-cp config.json secrets/maxis.json
+cp config.json secrets/acme.json
 docker compose up -d --build
 ```
 

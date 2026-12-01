@@ -28,7 +28,7 @@
 - **Startup**: `MERIDIAN_SECRETS_DIR=$(pwd)/secrets uv run run.py` (Default: http://127.0.0.1:5010).
 - **Health Check**: `MERIDIAN_SECRETS_DIR=$(pwd)/secrets uv run verify_setup.py` (checks config, directories, imports).
 - **Docker**: `docker compose up -d --build`.
-- **Config**: Per-client JSON files in `secrets/` (e.g. `secrets/maxis.json`). This directory is git-ignored. Set `MERIDIAN_SECRETS_DIR=$(pwd)/secrets` before running.
+- **Config**: Per-client JSON files in `secrets/` (e.g. `secrets/<client>.json`). This directory is git-ignored. Set `MERIDIAN_SECRETS_DIR=$(pwd)/secrets` before running.
   - Always required: `APP_TITLE`, `AW_REPORTSUITE_ID`.
   - API 2.0 required: `CLIENT_ID`, `CLIENT_SECRET`, `ORGANIZATION_ID` (and optional `SCOPES`).
   - Obsolete: `API_VERSION` (always 2.0; other values log a warning) and the 1.4 keys `AW_USERNAME`, `AW_SECRET`, `API_V14_TIMEOUT` (ignored).
@@ -47,6 +47,7 @@
   - Provide code snippets to copy/paste into cells.
 - **Security**:
   - Never log credentials. Ensure `exports/` is writable.
+  - This repo is public. Follow section 9 in every file, commit message and MR.
 
 ## 6. Unit Testing
 
@@ -76,12 +77,11 @@ After completing a feature implementation, or whenever the user needs to review 
    MERIDIAN_SECRETS_DIR=$(pwd)/secrets HOST=0.0.0.0 uv run run.py > /tmp/meridian.log 2>&1 &
    sleep 3 && curl -s http://127.0.0.1:5010 > /dev/null && echo "UP"
    ```
-3. **If the hostname of the computer is M4, then Always present the review link** as a clickable markdown hyperlink:
-   ```
-   [http://100.78.114.119:5010](http://100.78.114.119:5010)
+3. **If the hostname of the computer is M4, then Always present the review link** as a clickable markdown hyperlink, using M4's Tailscale address:
+   ```bash
+   echo "[http://$(tailscale ip -4):5010](http://$(tailscale ip -4):5010)"
    ```
 
-  **Tailscale IP**: `100.78.114.119` — M4's stable Tailscale address.
   The app must be started with `HOST=0.0.0.0` to be reachable via Tailscale (default binds to `127.0.0.1` only).
 
 4. At the conclusion of tasks, summarise the actions taken into a new file at `../docs/autopsies/<issue-number>.md` using existing files in the `./docs/autopsies/` folder as a template.
@@ -99,3 +99,20 @@ After completing a feature implementation, or whenever the user needs to review 
 - `app/services/notes.py`: User-provided dimension annotation storage (JSON file-based).
 - `verify_setup.py`: Local setup and configuration checks.
 - `notebooks/`: Exploratory scripts.
+
+## 9. Public Repository Rules
+GitLab is the working repo, and `main` is mirrored as is to the **public** GitHub repo. Every tracked file, commit message, MR-merge commit and commit author is published. Write everything as if a stranger will read it.
+
+**Never put these in tracked files or commit messages:**
+- **Client names**, including report suite IDs, company aliases, Experience Cloud org names and product details that identify a client. Say "a client suite" or "the test suite", or use made-up names (`testsuite`, `example`).
+- **Internal URLs and hostnames**: the GitLab server, internal domains, LAN or Tailscale IPs, Docker VM names. Refer to issues and MRs as plain `#72` or `!117`, never as links (`Closes #72` still closes the issue in GitLab).
+- **Secrets**: credentials, tokens, API keys, org IDs, session cookies. Real values live only in `secrets/` (git-ignored); `config.dist.json` holds placeholders only.
+- **Real captured data**: API responses or saved admin pages from a client account. Test fixtures must be synthetic: made-up rules, values and IDs, with no session tokens.
+
+**Where internal detail goes instead:** anything that needs a client name, an internal link or live data (investigation notes, client-specific findings) goes in `notes/` (git-ignored) or the Mission Control Obsidian vault, not in `docs/`.
+
+**The check:** `scripts/check-public-safe.sh` fails the `public-safety` CI job on any blocked word or secret. The blocked-words list is kept outside the repo, in the `PUBLIC_DENYLIST` CI/CD variable and the git-ignored `.public-denylist` file, because the list itself names clients. Before pushing, run it locally:
+```bash
+scripts/check-public-safe.sh gitlab_local/main..HEAD
+```
+If it fails, fix the file, or reword the commit before it is merged. Never weaken the check or the list to get a pipeline green.

@@ -159,6 +159,17 @@ docker compose restart
 
 The new client is available at `http://localhost:5010/betacorp/` immediately after restart.
 
+## Linking the Brochure to a Demo Client
+
+The brochure page at `/` shows "Open Preview" and "Live Demo" links only when `MERIDIAN_DEMO_CLIENT` names a configured client. Set it in a `.env` file next to `docker-compose.yml` (git-ignored, so the client name stays out of the public repo):
+
+```bash
+echo "MERIDIAN_DEMO_CLIENT=betacorp" >> .env
+docker compose up -d
+```
+
+Leave it unset to hide the links.
+
 ---
 
 ## Exposing Meridian via a Reverse Proxy
