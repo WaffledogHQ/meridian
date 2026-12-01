@@ -33,7 +33,7 @@ The URL requires two company identifiers:
     "imsOrgId": "<ORG_HEX_ID>@AdobeOrg",
     "companies": [{
       "globalCompanyId": "acme0",
-      "companyName": "Origin",
+      "companyName": "Acme",
       "apiRateLimitPolicy": "aa_api_tier10_tp",
       "dpc": "sin"
     }]
