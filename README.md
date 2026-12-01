@@ -1,4 +1,4 @@
-# Meridian `v3.0`
+# Meridian `v3.1`
 
 ### A Data Dictionary for your Adobe Analytics Report Suites
 
@@ -253,6 +253,10 @@ No known issues at this time. See [docs/todo.md](docs/todo.md) for the full hist
 ---
 
 ## Version History
+
+### v3.1 (December 2026)
+
+API 1.4 removed: everything runs on Analytics API 2.0, and processing rules, channel rules and listvar settings are served from archive snapshots that can be refreshed by importing saved Adobe admin UI pages. See [CHANGELOG.md](CHANGELOG.md) for details.
 
 ### v3.0 (April 2026 –)
 

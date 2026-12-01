@@ -1,6 +1,6 @@
 [project]
 name = "meridian"
-version = "1.0.0"
+version = "3.1.0"
 description = "A data dictionary for Adobe Analytics report suites"
 requires-python = ">=3.13"
 dependencies = [
